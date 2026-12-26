@@ -1,6 +1,6 @@
 # First steps with MultiAudio Nouva
 
-**[Download the Windows installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.0/MultiAudioNouva-1.1.0-win-x64-setup.exe)** · [Portable ZIP and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.0) · [All controls](../README.md)
+**[Download the Windows installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-win-x64-setup.exe)** · [Portable ZIP and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.3) · [All controls](../README.md)
 
 Use Windows 10 version 2004 or newer, or Windows 11, on an x64 PC. Connect your speakers and lower their volume. The examples below show two speakers called "Desk monitors" and "Living room". Your device names will be different.
 
@@ -11,8 +11,8 @@ The video includes spoken instructions, visible captions and chapters. For Loopb
 ## Install and open
 
 1. If Nouva is running, right-click its reel icon beside the clock and select **Quit Nouva**. The installer keeps your settings.
-2. Run **MultiAudioNouva-1.1.0-win-x64-setup.exe**, then select **Next**. The installer is unsigned. To check that you received the intended file, compare its SHA-256 with the file on the [release page](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.0). In PowerShell, run `Get-FileHash .\MultiAudioNouva-1.1.0-win-x64-setup.exe` from the download folder.
-3. Both shortcuts are optional. Sign-in launch opens Nouva quietly in the tray. Select **Next** again to install. Keep **Open Nouva** checked, then select **Finish**. Start also has **Nouva first steps** for offline help.
+2. The installer is unsigned. To check your download, run `Get-FileHash .\MultiAudioNouva-1.1.3-win-x64-setup.exe` in PowerShell from the download folder. Compare the hash with the installer entry in [SHA256SUMS.txt](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-SHA256SUMS.txt).
+3. Run **MultiAudioNouva-1.1.3-win-x64-setup.exe** and select **Next**. Both shortcuts are optional. Sign-in launch opens Nouva quietly in the tray. Select **Next** again to install. Keep **Open Nouva** checked, then select **Finish**. Start also has **Nouva first steps** for offline help.
 
 Prefer the portable edition? Extract the ZIP and double-click **MultiAudioNouva.exe**. It opens the same guide and uses the same profile.
 
@@ -61,7 +61,7 @@ Choose **Save and open Mix**. Start music, then press **Play** in Nouva. New bla
 
 Click the tray icon to hide or show the compact mixer. Hiding the widget leaves sound playing. **Stop** stops Nouva's sound. The original device still plays in Loopback mode. **Quit Nouva** exits the app.
 
-For video, open **Picture** and select **Choose a window**. If you see **Over player**, leave it selected for YouTube on one monitor and use YouTube's own full-screen button. See [Watch a delayed picture](../README.md#watch-a-delayed-picture) for player controls and lip-sync adjustments.
+For video, open **Picture**, leave **Over player** selected and choose your browser or player with **Choose a window**. Use YouTube's own full-screen button. See [Watch a delayed picture](../README.md#watch-a-delayed-picture) for player controls and lip-sync adjustments.
 
 ## If you hear silence, an echo or a delay
 
