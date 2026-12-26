@@ -2,9 +2,9 @@
 
 Nouva sends one Windows audio source to several speakers. Open it from the notification area beside the clock. Adjust a speaker, add another, or check the timing without leaving your music or movie.
 
-**[Download the Windows x64 installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-win-x64-setup.exe)** · [First steps with pictures](docs/first-steps.md) · [Portable ZIP](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-win-x64-portable.zip) · [Release and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.3)
+**[Download the Windows x64 installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.4/MultiAudioNouva-1.1.4-win-x64-setup.exe)** · [First steps with pictures](docs/first-steps.md) · [Portable ZIP](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.4/MultiAudioNouva-1.1.4-win-x64-portable.zip) · [Release and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.4)
 
-**New in 1.1.3** · [Over player](#watch-a-delayed-picture) keeps video in sync with your speakers while you use YouTube's own timeline, volume and full-screen controls.
+**New in 1.1.4** · [Over player](#watch-a-delayed-picture) now keeps the delayed picture at the original window resolution whenever graphics memory allows. Check the resolution and capture limit in **Picture**.
 
 The primary app is a single **Windows x64 executable** built in C++20 with a statically linked C++ runtime. It uses Windows audio, graphics and shell APIs. There is no .NET installation, browser engine, local web server, package restore or separate Visual C++ redistributable required to run it. The [Astra and WPF fallback](WebUI/README.md) remains available separately.
 
@@ -24,7 +24,7 @@ Use Windows 10 version 2004 or later, or Windows 11, on x64. The build targets W
 
 The [illustrated setup guide](docs/first-steps.md) includes driver installation, how to undo a routing change, and help for silence or echoes. To repeat setup, stop playback and press **Ctrl + G** in Nouva or use the tray menu's **Setup guide**. A saved mix opens directly. Both editions use the same per-user profile.
 
-The [1.1.3 release](docs/releases/v1.1.3.md) is unsigned. Windows may display a publisher warning. Compare your download with the [SHA-256 checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-SHA256SUMS.txt). Quit any running copy before updating. The installer also adds **Nouva first steps** to Start for offline help.
+The [1.1.4 release](docs/releases/v1.1.4.md) is unsigned. Windows may display a publisher warning. Compare your download with the [SHA-256 checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.4/MultiAudioNouva-1.1.4-SHA256SUMS.txt). Quit any running copy before updating. The installer also adds **Nouva first steps** to Start for offline help.
 
 Click the reel icon to open or hide the widget. Check the Windows tray overflow if the icon isn't beside the clock. Pin keeps the widget open when you click elsewhere. Hiding it leaves playback running. Right-click the icon for transport, Dim, Picture, device refresh and **Quit Nouva**.
 
@@ -65,7 +65,7 @@ Room-check audio is processed in memory. No microphone recording is saved by the
 
 ![Picture controls with Follow speakers and Over player selected](docs/screenshots/native/picture.png)
 
-For **YouTube in Firefox on one screen**, use **Over player**, the default in 1.1.3. Nouva delays the picture while Firefox handles the mouse and keyboard.
+For **YouTube in Firefox on one screen**, leave **Over player** selected. Nouva delays the picture while Firefox handles the mouse and keyboard.
 
 1. Start the audio route in Nouva. Open your video in Firefox and keep that tab selected.
 2. In **Picture**, leave **Follow speakers** and **Over player** selected. Click **Choose a window** and pick Firefox.
@@ -73,7 +73,7 @@ For **YouTube in Firefox on one screen**, use **Over player**, the default in 1.
 4. Open **Picture** from the tray to adjust timing. If the picture leads the sound, increase the delay. If it lags, decrease the delay. Follow mode saves that adjustment as a trim. **Fixed delay** holds an absolute 0 to 3,000 ms.
 5. Right-click Nouva's tray icon and choose **Stop viewer** to remove the delay while keeping sound running.
 
-**In the [1.1.4 test build](docs/releases/v1.1.4.md)**, the line below **Over player** tells you what Nouva buffered. **Native 2560 × 1440** means each captured pixel is shown at its original size. The dimensions describe the player window. YouTube still chooses the video stream quality. If graphics memory is tight, Nouva tries a lower capture rate first. **Scaled to** shows the smaller stored size if necessary. The picture delay stays in effect.
+**Check the picture quality** in the [status line below Over player](docs/screenshots/native/picture-native.png). **Native 2560 × 1440** means each captured pixel is shown at its original size. The dimensions describe the player window. YouTube's quality menu still controls the video stream. **Up to 60 fps** is the capture limit. If graphics memory is tight, Nouva lowers the capture rate first. **Scaled to** shows the smaller stored size if necessary. The picture delay stays in effect.
 
 **For a second display**, choose **Separate viewer**. You can switch modes during viewing. Move the copy to the other screen and use the original player for its controls. In the copy, **Left** and **Right** adjust delay by 10 ms. Hold **Ctrl** for 1 ms. **F11** toggles full screen. **Esc** leaves full screen or closes the copy. **Shift + right-click** reopens Picture.
 

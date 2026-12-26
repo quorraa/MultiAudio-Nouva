@@ -1,6 +1,6 @@
 # First steps with MultiAudio Nouva
 
-**[Download the Windows installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-win-x64-setup.exe)** · [Portable ZIP and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.3) · [All controls](../README.md)
+**[Download the Windows installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.4/MultiAudioNouva-1.1.4-win-x64-setup.exe)** · [Portable ZIP and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.4) · [All controls](../README.md)
 
 Use Windows 10 version 2004 or newer, or Windows 11, on an x64 PC. Connect your speakers and lower their volume. The examples below show two speakers called "Desk monitors" and "Living room". Your device names will be different.
 
@@ -11,8 +11,8 @@ The video includes spoken instructions, visible captions and chapters. For Loopb
 ## Install and open
 
 1. If Nouva is running, right-click its reel icon beside the clock and select **Quit Nouva**. The installer keeps your settings.
-2. The installer is unsigned. To check your download, run `Get-FileHash .\MultiAudioNouva-1.1.3-win-x64-setup.exe` in PowerShell from the download folder. Compare the hash with the installer entry in [SHA256SUMS.txt](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.3/MultiAudioNouva-1.1.3-SHA256SUMS.txt).
-3. Run **MultiAudioNouva-1.1.3-win-x64-setup.exe** and select **Next**. Both shortcuts are optional. Sign-in launch opens Nouva quietly in the tray. Select **Next** again to install. Keep **Open Nouva** checked, then select **Finish**. Start also has **Nouva first steps** for offline help.
+2. The installer is unsigned. To check your download, run `Get-FileHash .\MultiAudioNouva-1.1.4-win-x64-setup.exe` in PowerShell from the download folder. Compare the hash with the installer entry in [SHA256SUMS.txt](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.4/MultiAudioNouva-1.1.4-SHA256SUMS.txt).
+3. Run **MultiAudioNouva-1.1.4-win-x64-setup.exe** and select **Next**. Both shortcuts are optional. Sign-in launch opens Nouva quietly in the tray. Select **Next** again to install. Keep **Open Nouva** checked, then select **Finish**. Start also has **Nouva first steps** for offline help.
 
 Prefer the portable edition? Extract the ZIP and double-click **MultiAudioNouva.exe**. It opens the same guide and uses the same profile.
 
