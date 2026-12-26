@@ -1,5 +1,7 @@
 #include "viewer.hpp"
+#include "viewer_input.hpp"
 #include <dwmapi.h>
+#include <windowsx.h>
 #include <winrt/base.h>
 #include <iostream>
 #include <thread>
@@ -46,6 +48,112 @@ LRESULT CALLBACK testWindow(HWND h, UINT message, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, message, w, l);
 }
 
+// Direct messages to the test viewer, then inspect only the synthetic
+// source's queue. No global mouse input or pointer movement is needed.
+bool centerClick(HWND pane, HWND source, bool delivered) {
+    RECT view{}, bounds{};
+    if (!GetClientRect(pane,&view) || !GetClientRect(source,&bounds)) return false;
+    auto point = MAKELPARAM(view.right/2,view.bottom/2);
+    SendMessageW(pane,WM_LBUTTONDOWN,MK_LBUTTON,point);
+    SendMessageW(pane,WM_LBUTTONUP,0,point);
+    MSG event{};
+    for (auto message : {WM_LBUTTONDOWN,WM_LBUTTONUP}) {
+        if (!PeekMessageW(&event,source,message,message,PM_REMOVE)) {
+            if (delivered) return false;
+            continue;
+        }
+        if (!delivered || event.hwnd != source || std::abs(GET_X_LPARAM(event.lParam)-bounds.right/2) > 1 ||
+            std::abs(GET_Y_LPARAM(event.lParam)-bounds.bottom/2) > 1) return false;
+    }
+    return true;
+}
+
+bool checkPointer(Viewer& viewer, HWND source) {
+    auto pane = viewer.testHandle();
+    RECT client{};
+    GetClientRect(pane,&client);
+    int cx = client.right/2, cy = client.bottom/2;
+    double scale = std::min(client.right/480.,client.bottom/240.);
+    // A window handle alone is insufficient if the selected process exits.
+    ViewerInput stale;
+    stale.pane = pane;
+    stale.source = source;
+    stale.pid = GetCurrentProcessId() ^ 1;
+    stale.picture = PictureArea::fit(client.right,client.bottom,480,240,480,240);
+    POINT wrongOwner{cx,cy};
+    if (stale.destination(wrongOwner)) return false;
+    EnableWindow(source,FALSE);
+    bool ignored = centerClick(pane,source,false);
+    EnableWindow(source,TRUE);
+    if (!ignored) return false;
+    auto send = [&](UINT message, WPARAM keys, int x, int y) {
+        SendMessageW(pane,message,keys,MAKELPARAM(x,y));
+    };
+    auto expect = [&](HWND target, UINT message, WPARAM keys, int x, int y) {
+        MSG event{};
+        if (PeekMessageW(&event,target,message,message,PM_REMOVE) && event.hwnd == target &&
+            event.wParam == keys && std::abs(GET_X_LPARAM(event.lParam)-x) <= 1 &&
+            std::abs(GET_Y_LPARAM(event.lParam)-y) <= 1) return true;
+        std::cerr << "Expected pointer message " << message << " at " << x << "," << y
+                  << " got " << event.message << " at " << GET_X_LPARAM(event.lParam) << ","
+                  << GET_Y_LPARAM(event.lParam) << '\n';
+        return false;
+    };
+    auto quiet = [&] {
+        MSG event{};
+        return !PeekMessageW(&event,source,WM_LBUTTONDOWN,WM_MBUTTONDBLCLK,PM_REMOVE);
+    };
+    // The 2:1 source is letterboxed. A press outside must never release inside.
+    if (cy-120*scale < 2) return false;
+    send(WM_LBUTTONDOWN,MK_LBUTTON,cx,0);
+    send(WM_LBUTTONUP,0,cx,cy);
+    if (!quiet()) return false;
+    int controls = 0;
+    viewer.showControls = [&] { ++controls; };
+    send(WM_RBUTTONDOWN,MK_SHIFT|MK_RBUTTON,cx,cy);
+    send(WM_RBUTTONUP,0,cx,cy);
+    viewer.showControls = {};
+    if (controls != 1 || !quiet() || GetCapture() == pane) return false;
+    send(WM_RBUTTONDOWN,MK_RBUTTON,cx,cy);
+    send(WM_RBUTTONUP,0,cx,cy);
+    send(WM_MBUTTONDOWN,MK_MBUTTON|MK_CONTROL,cx,cy);
+    send(WM_MBUTTONUP,MK_CONTROL,cx,cy);
+    if (!expect(source,WM_RBUTTONDOWN,MK_RBUTTON,240,120) ||
+        !expect(source,WM_RBUTTONUP,0,240,120) ||
+        !expect(source,WM_MBUTTONDOWN,MK_MBUTTON|MK_CONTROL,240,120) ||
+        !expect(source,WM_MBUTTONUP,MK_CONTROL,240,120)) return false;
+    auto child = CreateWindowExW(0,L"Nouva.SyntheticSource",L"Test seek bar",WS_CHILD|WS_VISIBLE,
+                                 180,90,120,60,source,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if (!child) return false;
+    send(WM_MOUSEMOVE,0,cx,cy);
+    if (!expect(child,WM_MOUSEMOVE,0,60,30)) return false;
+    send(WM_LBUTTONDOWN,MK_LBUTTON,cx,cy);
+    if (GetCapture() != pane || !expect(child,WM_LBUTTONDOWN,MK_LBUTTON,60,30)) return false;
+    // Cross the child boundary. The original target owns the whole drag.
+    int end = cx + int(std::lround(100*scale));
+    send(WM_MOUSEMOVE,MK_LBUTTON,end,cy);
+    send(WM_LBUTTONUP,0,end,cy);
+    if (!expect(child,WM_MOUSEMOVE,MK_LBUTTON,160,30) || !expect(child,WM_LBUTTONUP,0,160,30) ||
+        !expect(child,WM_MOUSELEAVE,0,0,0) || GetCapture() == pane) return false;
+    send(WM_LBUTTONDBLCLK,MK_LBUTTON,cx,cy);
+    send(WM_LBUTTONUP,0,cx,cy);
+    if (!expect(child,WM_LBUTTONDBLCLK,MK_LBUTTON,60,30) ||
+        !expect(child,WM_LBUTTONUP,0,60,30) || (GetWindowLongPtrW(pane,GWL_STYLE) & WS_POPUP)) return false;
+    EnableWindow(child,FALSE);
+    send(WM_LBUTTONDOWN,MK_LBUTTON,cx,cy);
+    send(WM_LBUTTONUP,0,cx,cy);
+    if (!quiet()) return false;
+    EnableWindow(child,TRUE);
+    send(WM_LBUTTONDOWN,MK_LBUTTON,cx,cy);
+    if (!expect(child,WM_LBUTTONDOWN,MK_LBUTTON,60,30)) return false;
+    ReleaseCapture();
+    send(WM_LBUTTONUP,0,cx,cy);
+    if (!expect(child,WM_CANCELMODE,0,0,0) || !quiet()) return false;
+    DestroyWindow(child);
+    std::cout << "PASS Targeted clicks, hover, drag, double-click, matte, stale PID, disabled targets and capture loss\n";
+    return true;
+}
+
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::thread([] {
@@ -56,6 +164,7 @@ int main() {
     winrt::init_apartment(winrt::apartment_type::single_threaded);
     WNDCLASSW cls{};
     cls.lpszClassName = L"Nouva.SyntheticSource";
+    cls.style = CS_DBLCLKS;
     cls.lpfnWndProc = testWindow;
     cls.hInstance = GetModuleHandleW(nullptr);
     RegisterClassW(&cls);
@@ -84,6 +193,11 @@ int main() {
         return 2;
     }
     if (!viewerShape(viewer.testHandle(),false)) return 11;
+    auto firstPane = viewer.testHandle();
+    RECT outer{0,0,704,500};
+    if (!AdjustWindowRectExForDpi(&outer,WS_OVERLAPPEDWINDOW,FALSE,0,GetDpiForWindow(firstPane))) return 29;
+    SetWindowPos(firstPane,HWND_TOP,32,40,outer.right-outer.left,outer.bottom-outer.top,SWP_NOACTIVATE);
+    if (!centerClick(firstPane,source,false)) return 23;
     pump(1300);
     auto first = viewer.presented();
     std::wcerr << L"Viewer: " << viewer.status() << L", frames " << first << L", age "
@@ -93,8 +207,12 @@ int main() {
     if (std::abs(firstBar - 60./480) > .018) {
         std::cerr << "Unexpected content in first delayed frame: " << firstBar << '\n'; return 6;
     }
-    viewer.setDelay(470);
+    if (!checkPointer(viewer,source)) return 24;
+    // An old picture cannot drive a newly resized source, even before the
+    // first new frame arrives. A delay change also invalidates hit testing.
     SetWindowPos(source, nullptr, 0, 0, 600, 340, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!centerClick(firstPane,source,false)) return 25;
+    viewer.setDelay(470);
     pump(1400);
     std::wcerr << L"Resized: " << viewer.status() << L", frames " << viewer.presented()
                << L", age " << viewer.frameAgeMs() << L" ms\n";
@@ -103,7 +221,9 @@ int main() {
     if (std::abs(large - 60./600) > .018) {
         std::cerr << "Unexpected content after resize: " << large << '\n'; return 7;
     }
+    if (!centerClick(firstPane,source,true)) return 27;
     viewer.setDelay(0);
+    if (!centerClick(firstPane,source,false)) return 26;
     pump(550);
     if (!viewer.open() || viewer.frameAgeMs() > 150 || viewer.presented() < first + 6) return 8;
     std::wcerr << L"Closing test source...\n";
@@ -125,6 +245,7 @@ int main() {
     if (!viewerShape(pane,true)) return 15;
     pump(900);
     if (viewer.presented() < 4 || std::abs(viewer.testBarFraction()-60./480) > .018) return 16;
+    if (!centerClick(pane,source,true)) return 28;
     // Check actual monitor geometry without flashing a full-screen window on the desktop.
     BOOL cloak = TRUE;
     if (FAILED(DwmSetWindowAttribute(pane,DWMWA_CLOAK,&cloak,sizeof cloak))) return 17;

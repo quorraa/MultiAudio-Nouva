@@ -167,6 +167,11 @@ int wmain(int argc, wchar_t** argv) {
         u.changePage(Page::Video);
         u.settings.videoTrim = 15;
         render(L"picture.png");
+        u.videoOpen = true;
+        u.videoStatus = L"Viewing at 217 ms";
+        render(L"picture-active.png");
+        u.videoOpen = false;
+        u.videoStatus.clear();
         u.changePage(Page::Activity);
         render(L"activity.png");
         if (u.maxScroll) throw std::runtime_error("Three speakers should fit on the health page");

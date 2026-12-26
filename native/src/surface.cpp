@@ -848,10 +848,10 @@ struct Surface::Impl {
             button({Action::Fullscreen},{144,y+264,125,34},L"Full screen");
             button({Action::StopView},{276,y+264,122,34},L"Stop viewer");
             text(L"Arrows adjust by 10 ms. Hold Ctrl for 1 ms.",{pad,y+305,380,22},12.5f,secondary);
-            text(L"Right-click the picture to return to these controls.",{pad,y+327,380,23},12.5f,secondary);
+            text(L"Clicks go to the source. Shift + right-click returns here.",{pad,y+327,380,23},12.5f,secondary);
         } else {
             text(L"Keep watching in a delayed copy of one window.",{pad,y+230,380,23},13,ink);
-            text(L"Sound stays on your existing route.",{pad,y+251,380,22},13,ink);
+            text(L"Click or drag in the picture to control that window.",{pad,y+251,380,22},13,ink);
             button({Action::Choose},{pad,y+283,380,36},L"Choose a window",false,true,true);
             text(ui->videoStatus.empty() ? L"Protected video may appear black. Keep the source open." :
                  ui->videoStatus,{pad,y+326,381,23},12,ui->videoStatus.empty()?secondary:red);

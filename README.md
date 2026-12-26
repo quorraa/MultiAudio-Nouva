@@ -64,13 +64,17 @@ Room-check audio is processed in memory. No microphone recording is saved by the
 ![Picture controls with automatic speaker estimation, manual trim and a window selector](docs/screenshots/native/picture.png)
 
 1. Keep using your normal, updatable browser or player. Start the audio route in Nouva.
-2. Open **Picture**, leave **Follow speakers** selected and choose **Choose a window**. Select just the browser or player window. A separate local viewer shows the delayed picture. Use the original window for navigation, sign-in and playback controls.
+2. Open **Picture**, leave **Follow speakers** selected and click **Choose a window**. Select your browser or player. A separate local viewer shows the delayed picture.
 3. If the picture leads the sound, increase picture delay. If the picture lags, decrease it. The adjustment is saved as a trim in Follow mode. **Fixed delay** holds an absolute 0 to 3,000 ms regardless of route changes.
-4. In the viewer, Left and Right change delay by 10 ms. Hold Ctrl for 1 ms. F11 or double-click toggles full screen. Right-click to return to Picture. Escape leaves full screen, then closes the viewer. **Stop viewer** leaves sound running.
+4. In the viewer, Left and Right change delay by 10 ms. Hold Ctrl for 1 ms. **F11** toggles full screen. **Esc** leaves full screen or closes the viewer. **Stop viewer** leaves sound running.
+
+**Control playback from the picture.** In the [local 1.1.2 build](docs/releases/v1.1.2.md), move over the video to show its controls. Click play or pause once and wait for the delayed picture to catch up. Clicks act immediately on the live window, including right-clicks and double-clicks. The dark margins around the picture ignore clicks. Use **Shift + right-click** to reopen Nouva's Picture controls. Use the original window to type, sign in or operate a control that ignores forwarded input.
+
+In 1.1.0 and 1.1.1, use the original player for playback controls. In those viewers, right-click opens Picture and double-click toggles full screen.
 
 The estimate uses the longest audible route's current queue and either its room measurement or reported device latency. It cannot see every delay inside a TV, Bluetooth speaker or display. A 1 ms control step is finer than most display frame intervals. Keep the source open and restored. Protected content may appear black. The viewer copies picture only and does not record or transmit frames.
 
-**Firefox on one screen.** In Nouva 1.1.1, keep the video tab selected and let the delayed viewer cover Firefox. F11 works on the same screen. If the picture stops, bring Firefox forward, then switch straight back to the viewer. Another opaque window between them can still cause Firefox to pause. On older builds, leave a strip of Firefox visible beside the viewer. No browser preference change is needed.
+**Firefox on one screen.** In Nouva 1.1.1 or later, keep the video tab selected and let the delayed viewer cover Firefox. F11 works on the same screen. If the picture stops, bring Firefox forward, then switch straight back to the viewer. Another opaque window between them can still cause Firefox to pause. On older builds, leave a strip of Firefox visible beside the viewer. No browser preference change is needed.
 
 ## Keys and command line
 

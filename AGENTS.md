@@ -21,7 +21,7 @@ The C# projects, historical browser assets, `MultiOutputAudioTester.sln` and ori
 | Profiles, import and atomic writes | [settings.cpp](native/src/settings.cpp) |
 | Command line, tray lifetime, interaction and keyboard | [main.cpp](native/src/main.cpp), [widget.cpp](native/src/widget.cpp) |
 | Layout, painting, hit targets, screen reader interface | [surface.cpp](native/src/surface.cpp), [accessibility.hpp](native/src/accessibility.hpp) |
-| Window selection, capture, GPU buffering and full screen | [viewer.cpp](native/src/viewer.cpp) |
+| Window selection, capture, GPU buffering, full screen and mouse input | [viewer.cpp](native/src/viewer.cpp), [viewer_input.hpp](native/src/viewer_input.hpp) |
 | Build, package and version | [build-native.ps1](scripts/build-native.ps1), [publish-native.ps1](scripts/publish-native.ps1), [app.rc](native/src/app.rc), [app.manifest](native/src/app.manifest) |
 
 ## Engineering constraints
@@ -32,6 +32,7 @@ The C# projects, historical browser assets, `MultiOutputAudioTester.sln` and ori
 - Setup uses a centered, monitor-scaled window. Keep Mix compact. Draft edits stay separate until Save. Never pick a microphone implicitly, change Windows defaults or enable playback on Finish. Include Skip, Back, tray replay, `--setup` and Ctrl + G in interaction checks.
 - The header and tab rail stay reachable at small sizes. Share hit regions between drawing, pointer handling, keyboard navigation and MSAA. Test negative arguments as well as positive ones. Use the native renderer for screenshots and fixtures with invented device names.
 - Allow microphone checks and window capture only through explicit user choices. Keep signals and picture frames in memory. Stop cancels pending checks. A saved mic selection does not grant permission to enable monitoring at startup.
+- Share the displayed picture bounds with mouse hit testing. Forward only to the selected source and its same-process children. Never inject global mouse input or target an arbitrary window behind the viewer. Keep Shift + right-click and F11 available to Nouva.
 - Protect older settings. A first-run import only reads the legacy file. A custom `--config` never imports. Do not overwrite unsupported native files. Session-only state, including live alignment, must stay out of the saved profile.
 - Use straight double quotes for quotations and straight apostrophes for contractions.
 

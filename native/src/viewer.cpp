@@ -1,4 +1,5 @@
 #include "viewer.hpp"
+#include "viewer_input.hpp"
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dwmapi.h>
@@ -63,6 +64,7 @@ struct Viewer::Impl {
     Viewer& host;
     HWND window{}, source{};
     DWORD sourcePid{};
+    ViewerInput input;
     bool full = false, closing = false;
     bool mozillaSource = false, settingRegion = false;
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
@@ -89,6 +91,7 @@ struct Viewer::Impl {
     ~Impl() { close(); }
 
     void clear() {
+        input.invalidate();
         frames.clear();
         reusable.clear();
         current = nullptr;
@@ -104,6 +107,7 @@ struct Viewer::Impl {
         try { if (session) session.Close(); } catch (...) {}
         try { if (pool) pool.Close(); } catch (...) {}
         clear();
+        input = {};
         session = nullptr;
         pool = nullptr;
         item = nullptr;
@@ -173,7 +177,9 @@ struct Viewer::Impl {
     }
 
     void resize() {
-        if (!swap || !window || settingRegion || IsIconic(window)) return;
+        if (!swap || !window || settingRegion) return;
+        input.invalidate();
+        if (IsIconic(window)) return;
         RECT rect{};
         GetClientRect(window, &rect);
         width = std::max(1, int(rect.right));
@@ -195,11 +201,11 @@ struct Viewer::Impl {
         painter->SetTarget(screen.get());
         painter->BeginDraw();
         painter->Clear(D2D1::ColorF(0x101621));
+        PictureArea picture;
         if (current) {
             auto s = current->GetSize();
-            float z = std::min(width / s.width, height / s.height);
-            float x = (width - z * s.width) / 2, y = (height - z * s.height) / 2;
-            auto rect = D2D1::RectF(x, y, width - x, height - y);
+            picture = PictureArea::fit(width,height,s.width,s.height,size.Width,size.Height);
+            auto rect = D2D1::RectF(picture.left,picture.top,picture.right,picture.bottom);
             painter->DrawBitmap(current.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
         }
         check_hresult(painter->EndDraw());
@@ -207,6 +213,7 @@ struct Viewer::Impl {
         // Never let a blocked or minimized display stall tray controls.
         auto hr = swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
         if (hr != DXGI_ERROR_WAS_STILL_DRAWING) check_hresult(hr);
+        if (hr == S_OK) input.picture = picture;
     }
 
     void configure() {
@@ -257,15 +264,15 @@ struct Viewer::Impl {
         auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
         com_ptr<IDXGISurface> surface;
         check_hresult(access->GetInterface(IID_PPV_ARGS(surface.put())));
-        Image input;
+        Image captured;
         auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
                          D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
-        check_hresult(painter->CreateBitmapFromDxgiSurface(surface.get(), &props, input.put()));
+        check_hresult(painter->CreateBitmapFromDxgiSurface(surface.get(), &props, captured.put()));
         auto target = nextImage();
         painter->SetTarget(target.get());
         painter->BeginDraw();
         auto rect = D2D1::RectF(0, 0, float(limits.width), float(limits.height));
-        painter->DrawBitmap(input.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+        painter->DrawBitmap(captured.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
         check_hresult(painter->EndDraw());
         painter->SetTarget(nullptr);
         frames.push_back({stamp, std::move(target)});
@@ -298,13 +305,17 @@ struct Viewer::Impl {
         }
         if (now - lastTitle > 300 * ms) {
             bool stalled = IsIconic(source) || (now - std::max(openedAt, lastArrival) > 3 * sec);
-            if (stalled) {
+            if (input.blocked) {
+                notice = L"Clicks blocked. Use the source window.";
+            } else if (stalled) {
                 notice = mozillaSource ? L"Restore the browser and select the video tab." :
                                          L"Waiting for frames. Keep the source visible.";
             } else {
                 notice = current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
             }
-            auto caption = L"Nouva  /  " + notice + L"    ·    Left / Right to adjust    ·    F11 full screen";
+            auto caption = L"Nouva  /  " + notice;
+            if (current && !stalled && !input.blocked) caption += L"    ·    Clicks go to source";
+            caption += L"    ·    Shift + right-click for controls    ·    F11 full screen";
             SetWindowTextW(window, caption.c_str());
             lastTitle = now;
         }
@@ -342,10 +353,17 @@ struct Viewer::Impl {
                 case WM_ERASEBKGND: return 1;
                 case WM_SIZE: self->resize(); return 0;
                 case WM_PAINT: ValidateRect(hwnd, nullptr); self->present(); return 0;
-                case WM_LBUTTONDBLCLK: self->toggleFull(); return 0;
-                case WM_RBUTTONUP:
-                    if (self->host.showControls) self->host.showControls();
+                case WM_MOUSEMOVE:
+                case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
+                case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
+                case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MBUTTONDBLCLK:
+                    if (self->input.mouse(message,w,l) && self->host.showControls) self->host.showControls();
                     return 0;
+                case WM_MOUSELEAVE: self->input.leave(); return 0;
+                case WM_CAPTURECHANGED:
+                    if (self->input.pressed || self->input.controls) self->input.cancel();
+                    return 0;
+                case WM_CANCELMODE: self->input.cancel(); break;
                 case WM_KEYDOWN:
                     if (w == VK_ESCAPE) {
                         if (self->full) self->toggleFull();
@@ -398,6 +416,9 @@ struct Viewer::Impl {
             window = CreateWindowExW(0, videoClass, L"Nouva  /  Delayed picture", WS_OVERLAPPEDWINDOW,
                         CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, cls.hInstance, this);
             if (!window) winrt::throw_last_error();
+            input.pane = window;
+            input.source = source;
+            input.pid = sourcePid;
             makeDevices();
             pool = Direct3D11CaptureFramePool::CreateFreeThreaded(device, pixelFormat, 2, size);
             session = pool.CreateCaptureSession(item);

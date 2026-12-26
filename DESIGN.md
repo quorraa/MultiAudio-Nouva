@@ -279,7 +279,9 @@ Tab and Shift+Tab cycle through enabled controls in view. Arrows change a focuse
 
 Selected buffer and picture modes use white text on ink. Show arrival and confidence beside proposed delays. "Monitor only" shows possible trims and "Auto-align" reports session trims. Keep the action to stop live sync visible.
 
-Picture emphasizes the applied delay. In "Follow speakers", the line below the fader separates the path or microphone estimate from trim. The viewer uses Left and Right for 10 ms adjustments, Ctrl for 1 ms and F11 for full screen. Right-click returns to the widget controls.
+Picture emphasizes the applied delay. In "Follow speakers", the line below the fader separates the path or microphone estimate from trim. The viewer uses Left and Right for 10 ms adjustments, Ctrl for 1 ms and F11 for full screen. Shift + right-click returns to the widget controls.
+
+Hover and clicks on the picture control the selected window immediately. The visual response follows the picture delay. Keep the matte inactive and reserve ordinary right-clicks and double-clicks for the player. Explain this in Picture before window selection and show the shortcut back to Nouva while viewing.
 
 ### Activity and feedback
 

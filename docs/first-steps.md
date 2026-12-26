@@ -61,6 +61,8 @@ Choose **Save and open Mix**. Start music, then press **Play** in Nouva. New bla
 
 Click the tray icon to hide or show the compact mixer. Hiding the widget leaves sound playing. **Stop** stops Nouva's sound. The original device still plays in Loopback mode. **Quit Nouva** exits the app.
 
+For video, open **Picture** and select **Choose a window**. See [Watch a delayed picture](../README.md#watch-a-delayed-picture) for player controls and lip-sync adjustments.
+
 ## If you hear silence, an echo or a delay
 
 | Symptom | First check |

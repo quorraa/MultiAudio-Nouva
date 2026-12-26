@@ -1,6 +1,7 @@
 #include "wasapi.hpp"
 #include "audio.hpp"
 #include "setup.hpp"
+#include "viewer_input.hpp"
 #include <audiopolicy.h>
 #include <winrt/base.h>
 #include <cstdio>
@@ -12,6 +13,28 @@
 using namespace nouva;
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error( \
     "Line " + std::to_string(__LINE__) + " failed: " #condition); } while (0)
+
+static void testPictureMapping() {
+    POINT p{};
+    CHECK(!PictureArea{}.map(p));
+    // A downscaled 4K capture letterboxed in a square viewer.
+    auto wide = PictureArea::fit(960,960,1280,720,3840,2160);
+    p = {0,209}; CHECK(!wide.map(p));
+    p = {0,210}; CHECK(wide.map(p) && p.x == 2 && p.y == 2);
+    p = {959,749}; CHECK(wide.map(p) && p.x == 3838 && p.y == 2158);
+    p = {500,750}; CHECK(!wide.map(p));
+    p = {960,520}; CHECK(!wide.map(p));
+    p = {-1,180}; CHECK(wide.map(p,true) && p.x < 0 && p.y < 0);
+    // The fractional texture scale is the one used in the draw call.
+    auto tall = PictureArea::fit(1001,800,500,1000,1000,2000);
+    p = {299,100}; CHECK(!tall.map(p));
+    p = {300,100}; CHECK(tall.map(p) && p.x == 0);
+    p = {500,400}; CHECK(tall.map(p) && p.x == 500 && p.y == 1001);
+    p = {700,400}; CHECK(!tall.map(p));
+    p = {199,99};
+    CHECK(PictureArea::fit(200,100,10,5,100,50).map(p) && p.x == 99 && p.y == 49);
+    std::cout << "PASS Viewer pointer mapping, downscaled capture, bars, edges and outside drag\n";
+}
 
 static void testFormats() {
     CHECK(clean(2.5f) == 1 && clean(-4.f) == -1);
@@ -708,6 +731,7 @@ static void testVirtual(int soakSeconds) {
 int main(int argc, char** argv) {
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
+        testPictureMapping();
         testFormats();
         testPlayback();
         testSilence();

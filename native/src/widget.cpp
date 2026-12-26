@@ -317,7 +317,7 @@ class Widget {
             L"Shift + click   Change delay by 10 ms\nPage Up / Page Down   Scroll\n"
             L"Enter   Confirm an edit\nEsc   Cancel, go back or hide\n\n"
             L"In the viewer, use Left / Right for 10 ms or Ctrl for 1 ms. F11 toggles full screen. "
-            L"Right-click the picture to reopen controls.");
+            L"Click or drag in the picture to control the source. Shift + right-click reopens Nouva.");
     }
 
     void discardReadings() {
