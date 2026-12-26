@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>First steps with MultiAudio Nouva</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:#faf9f5; color:#172239; font:1.125rem/1.55 "Segoe UI",sans-serif }
+header { background:#172239; color:#faf9f5 }
+header div, main { max-width:44rem; margin:auto; padding:2rem clamp(1.1rem,5vw,3rem) }
+header div { display:flex; gap:1rem; align-items:center }
+h1,h2,h3 { line-height:1.2; margin:0; font-weight:650; text-wrap:balance }
+h1 { font-size:clamp(1.6rem,5vw,2rem) }
+h2 { font-size:1.4rem; margin-top:2rem; border-top:1px solid #bcc4cf; padding-top:1.5rem }
+h3 { font-size:1.15rem; margin-top:1.25rem }
+svg { flex:none }
+p { margin:.65rem 0 }
+main>p:first-child { margin-top:0 }
+dt { font-weight:650; margin-top:1rem }
+dd { margin:.35rem 0 0 }
+a { color:#224dca; text-underline-offset:.18em }
+a:focus-visible { outline:3px solid #224dca; outline-offset:3px }
+.route { padding:.85rem 1rem; background:#e3eafb; font-weight:600; border-radius:6px }
+@media print { header { color:#172239; background:white } svg { display:none } body { font-size:11pt } h2,h3,dt { break-after:avoid } }
+</style>
+</head>
+<body>
+<header><div>
+<svg viewBox="0 0 64 40" width="55" height="38" aria-hidden="true" fill="none" stroke-width="7">
+<circle cx="17" cy="19" r="11" stroke="#faf9f5"/><circle cx="47" cy="19" r="11" stroke="#ff8058"/>
+<path d="M17 30H47" stroke="#faf9f5"/>
+</svg>
+<h1>First steps with Nouva</h1>
+</div></header>
+<main>
+<p>Turn down the speakers and open <strong>MultiAudio Nouva</strong> from Start. The setup guide opens on first use. To get back to it, stop playback in Nouva, then press <strong>Ctrl + G</strong> in the widget or right-click the reel icon beside the clock and choose <strong>Setup guide</strong>.</p>
+<h2>1. Choose one source</h2>
+<h3>For a quick try, choose Test tone</h3>
+<p>You can check your speakers without a player or driver. The tone runs continuously once you press Play. Press Stop to end it. Switch to one of the following sources for music.</p>
+<h3>For music on extra speakers, choose Loopback</h3>
+<p>Pick the device your music already plays through. Windows continues to play that device directly. Choose a different speaker in step 2. The original may play ahead of the others.</p>
+<h3>For control over every speaker, choose VB-CABLE</h3>
+<p>If the cable is missing, use <strong>Get VB-CABLE</strong> to visit <a href="https://vb-audio.com/Cable/">VB-Audio</a>. The driver is optional and separate. Extract the downloaded archive, run its installer as administrator and restart Windows. Reopen Nouva.</p>
+<p>Start music, then select <strong>Open volume mixer</strong>. Expand the player in Windows and set its output device to <strong>CABLE Input</strong>. In Nouva choose <strong>CABLE Output</strong>. Silence is expected until you press Play in Nouva.</p>
+<p class="route">Player → CABLE Input<br>Nouva ← CABLE Output<br>Nouva → your physical speakers</p>
+<p>If you already send Windows audio to CABLE Input, leave the player on Default. Keep Windows "Listen to this device" off for the cable.</p>
+<h3>For an audio interface, choose Input</h3>
+<p>Select the recording device you intend to hear. For a microphone use headphones to avoid feedback. You don't need a microphone for music.</p>
+<h2>2. Pick your speakers</h2>
+<p>Select <strong>Choose speakers</strong>. Check each physical speaker or pair of headphones you want. Use <strong>Test</strong> beside a checked name for one short tone. If a speaker is missing, connect it in Windows and select <strong>Refresh devices</strong>.</p>
+<h2>3. Review and play</h2>
+<p>Select <strong>Review setup</strong>, check the list and choose <strong>Save and open Mix</strong>. Start music in your player, then press <strong>Play</strong> in Nouva. Slowly raise Master. Set levels and mute per speaker. Use <strong>Timing</strong> to check alignment.</p>
+<p>Click the reel icon to hide or show the widget. It may be under hidden icons. Hiding keeps sound going. To exit, right-click the reel and select <strong>Quit Nouva</strong>.</p>
+<h2>If something sounds wrong</h2>
+<dl>
+<dt>Silence</dt><dd>Check the source and the meter in Mix. Check Windows volume, Master, Dim, mute and solo. Stop and reopen setup to change sources.</dd>
+<dt>Echo or a late speaker</dt><dd>Remove any direct copy playing outside Nouva. With all speakers routed through Nouva, add delay to the ones you hear first. A room check needs a separate, explicit microphone choice.</dd>
+<dt>Return to normal Windows sound</dt><dd>In Volume mixer change the player's output back to Default or your physical speaker. If you changed the Windows default too, restore it under System &gt; Sound. Quit Nouva from the tray.</dd>
+</dl>
+<p><a href="https://github.com/quorraa/MultiAudio-Nouva/releases/latest">Get the latest release and walkthrough</a></p>
+</main>
+</body>
+</html>

@@ -1,0 +1,452 @@
+#include "viewer.hpp"
+#include <d2d1_1.h>
+#include <d3d11.h>
+#include <dwmapi.h>
+#include <dxgi1_2.h>
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Capture.h>
+#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
+#include <windows.graphics.capture.interop.h>
+#include <windows.graphics.directx.direct3d11.interop.h>
+#include <deque>
+
+namespace nouva {
+namespace {
+using winrt::com_ptr;
+using winrt::check_hresult;
+using namespace winrt::Windows::Graphics;
+using namespace winrt::Windows::Graphics::Capture;
+using namespace winrt::Windows::Graphics::DirectX;
+using D3Device = Direct3D11::IDirect3DDevice;
+using Image = com_ptr<ID2D1Bitmap1>;
+constexpr auto pixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+constexpr UINT sourceClosed = WM_APP + 17;
+constexpr auto videoClass = L"Nouva.Video.Viewer";
+constexpr auto swapFormat = DXGI_FORMAT_B8G8R8A8_UNORM;
+
+struct Picture {
+    Time at{};
+    Image image;
+};
+
+struct Choice {
+    HWND hwnd;
+    DWORD pid;
+    wstring text;
+};
+
+BOOL CALLBACK collectWindow(HWND hwnd, LPARAM user) {
+    DWORD pid{};
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid == GetCurrentProcessId() || !IsWindowVisible(hwnd) || IsIconic(hwnd) ||
+        (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return TRUE;
+    DWORD cloaked{};
+    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof cloaked)) && cloaked) return TRUE;
+    wchar_t title[160]{};
+    if (GetWindowTextW(hwnd, title, int(std::size(title))) == 0) return TRUE;
+    wstring text;
+    for (auto p = title; *p && text.size() < 80; ++p) {
+        if (*p == L'&') text += L'&';
+        text += *p;
+    }
+    reinterpret_cast<std::vector<Choice>*>(user)->push_back({hwnd, pid, std::move(text)});
+    return TRUE;
+}
+}
+
+struct Viewer::Impl {
+    Viewer& host;
+    HWND window{}, source{};
+    DWORD sourcePid{};
+    bool full = false, closing = false;
+    WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
+    int requested = 0, shown = 0, age = 0, historyMs = -1;
+    int width = 0, height = 0;
+    Time nextCapture = 0, lastTitle = 0, lastArrival = 0, openedAt = 0;
+    wstring notice;
+    com_ptr<ID3D11Device> d3;
+    com_ptr<IDXGISwapChain1> swap;
+    com_ptr<ID2D1DeviceContext> painter;
+    Image screen;
+    D3Device device{nullptr};
+    GraphicsCaptureItem item{nullptr};
+    Direct3D11CaptureFramePool pool{nullptr};
+    GraphicsCaptureSession session{nullptr};
+    winrt::event_token closedToken{};
+    SizeInt32 size{};
+    FrameBudget limits{};
+    std::deque<Picture> frames;
+    std::vector<Image> reusable;
+    Image current;
+
+    explicit Impl(Viewer& viewer) : host(viewer) {}
+    ~Impl() { close(); }
+
+    void clear() {
+        frames.clear();
+        reusable.clear();
+        current = nullptr;
+        nextCapture = 0;
+    }
+
+    void close() noexcept {
+        if (closing) return;
+        closing = true;
+        if (window) KillTimer(window, 1);
+        try { if (item && closedToken.value) item.Closed(closedToken); } catch (...) {}
+        closedToken = {};
+        try { if (session) session.Close(); } catch (...) {}
+        try { if (pool) pool.Close(); } catch (...) {}
+        clear();
+        session = nullptr;
+        pool = nullptr;
+        item = nullptr;
+        if (painter) painter->SetTarget(nullptr);
+        screen = nullptr;
+        painter = nullptr;
+        swap = nullptr;
+        device = nullptr;
+        d3 = nullptr;
+        source = nullptr;
+        full = false;
+        if (window) DestroyWindow(std::exchange(window, nullptr));
+        closing = false;
+    }
+
+    void makeDevices() {
+        auto create = [&](D3D_DRIVER_TYPE type) {
+            d3 = nullptr;
+            return D3D11CreateDevice(nullptr, type, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                                     nullptr, 0, D3D11_SDK_VERSION, d3.put(), nullptr, nullptr);
+        };
+        if (FAILED(create(D3D_DRIVER_TYPE_HARDWARE))) check_hresult(create(D3D_DRIVER_TYPE_WARP));
+        auto dx = d3.as<IDXGIDevice>();
+        com_ptr<::IInspectable> wrapped;
+        check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dx.get(), wrapped.put()));
+        device = wrapped.as<D3Device>();
+
+        com_ptr<ID2D1Factory1> factory2;
+        check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory2.put()));
+        com_ptr<ID2D1Device> device2;
+        check_hresult(factory2->CreateDevice(dx.get(), device2.put()));
+        check_hresult(device2->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, painter.put()));
+
+        com_ptr<IDXGIAdapter> adapter;
+        check_hresult(dx->GetAdapter(adapter.put()));
+        com_ptr<IDXGIFactory2> factory;
+        check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Format = swapFormat;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+        check_hresult(factory->CreateSwapChainForHwnd(d3.get(), window, &desc, nullptr, nullptr, swap.put()));
+        factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER);
+        resize();
+    }
+
+    void resize() {
+        if (!swap || !window || IsIconic(window)) return;
+        RECT rect{};
+        GetClientRect(window, &rect);
+        width = std::max(1, int(rect.right));
+        height = std::max(1, int(rect.bottom));
+        painter->SetTarget(nullptr);
+        screen = nullptr;
+        check_hresult(swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0));
+        com_ptr<IDXGISurface> buffer;
+        check_hresult(swap->GetBuffer(0, IID_PPV_ARGS(buffer.put())));
+        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+            D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
+        check_hresult(painter->CreateBitmapFromDxgiSurface(buffer.get(), &props, screen.put()));
+        present();
+    }
+
+    void present() {
+        if (!screen) return;
+        painter->SetTarget(screen.get());
+        painter->BeginDraw();
+        painter->Clear(D2D1::ColorF(0x101621));
+        if (current) {
+            auto s = current->GetSize();
+            float z = std::min(width / s.width, height / s.height);
+            float x = (width - z * s.width) / 2, y = (height - z * s.height) / 2;
+            auto rect = D2D1::RectF(x, y, width - x, height - y);
+            painter->DrawBitmap(current.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+        }
+        check_hresult(painter->EndDraw());
+        painter->SetTarget(nullptr);
+        // Never let a blocked or minimized display stall tray controls.
+        auto hr = swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+        if (hr != DXGI_ERROR_WAS_STILL_DRAWING) check_hresult(hr);
+    }
+
+    void configure() {
+        clear();
+        historyMs = std::min(maxVideoMs, ((requested + 99) / 100) * 100 + 30);
+        limits = frameBudget(size.Width, size.Height, historyMs);
+    }
+
+    Image nextImage() {
+        if (!reusable.empty()) {
+            Image image = std::move(reusable.back());
+            reusable.pop_back();
+            return image;
+        }
+        if (int(frames.size()) + (current ? 1 : 0) >= limits.slots) {
+            Image image = std::move(frames.front().image);
+            frames.pop_front();
+            return image;
+        }
+        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
+                         D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
+        Image image;
+        check_hresult(painter->CreateBitmap(D2D1::SizeU(limits.width, limits.height),
+                                            nullptr, 0, &props, image.put()));
+        return image;
+    }
+
+    void accept(Direct3D11CaptureFrame frame) {
+        auto actual = frame.ContentSize();
+        if (actual.Width < 1 || actual.Height < 1) return;
+        if (actual.Width != size.Width || actual.Height != size.Height) {
+            frame.Close();
+            size = actual;
+            configure();
+            pool.Recreate(device, pixelFormat, 2, size);
+            return;
+        }
+        // The capture timestamp and WASAPI clock share QPC's time base.
+        auto stamp = frame.SystemRelativeTime().count();
+        auto now = clockNow();
+        if (stamp <= 0 || stamp > now + 10 * ms) stamp = now;
+        lastArrival = now;
+        // Accumulate deadlines instead of comparing only consecutive frames.
+        // Small timestamp jitter at 60 Hz must not halve the accepted cadence.
+        const Time period = sec / limits.fps;
+        if (stamp + 2 * ms < nextCapture) return;
+        nextCapture = stamp - nextCapture > period ? stamp + period : nextCapture + period;
+        auto access = frame.Surface().as<::Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+        com_ptr<IDXGISurface> surface;
+        check_hresult(access->GetInterface(IID_PPV_ARGS(surface.put())));
+        Image input;
+        auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE,
+                         D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
+        check_hresult(painter->CreateBitmapFromDxgiSurface(surface.get(), &props, input.put()));
+        auto target = nextImage();
+        painter->SetTarget(target.get());
+        painter->BeginDraw();
+        auto rect = D2D1::RectF(0, 0, float(limits.width), float(limits.height));
+        painter->DrawBitmap(input.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
+        check_hresult(painter->EndDraw());
+        painter->SetTarget(nullptr);
+        frames.push_back({stamp, std::move(target)});
+    }
+
+    void update() {
+        DWORD pid{};
+        if (!GetWindowThreadProcessId(source,&pid) || pid != sourcePid) {
+            notice = L"Source window closed."; close(); return;
+        }
+        if (IsIconic(window)) return;
+        for (int i = 0; i < 2; ++i) {
+            auto frame = pool.TryGetNextFrame();
+            if (!frame) break;
+            accept(std::move(frame));
+        }
+        auto now = clockNow();
+        size_t count = lastDue(frames, now - requested * ms);
+        if (count) {
+            for (size_t i = 1; i < count; ++i) {
+                reusable.push_back(std::move(frames.front().image));
+                frames.pop_front();
+            }
+            if (current) reusable.push_back(std::move(current));
+            age = int((now - frames.front().at) / ms);
+            current = std::move(frames.front().image);
+            frames.pop_front();
+            present();
+            ++shown;
+        }
+        if (now - lastTitle > 300 * ms) {
+            bool stalled = IsIconic(source) || (now - std::max(openedAt, lastArrival) > 3 * sec);
+            notice = stalled ? L"Waiting for frames. Keep the source visible." :
+                     current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
+            auto caption = L"Nouva  /  " + notice + L"    ·    Left / Right to adjust    ·    F11 full screen";
+            SetWindowTextW(window, caption.c_str());
+            lastTitle = now;
+        }
+    }
+
+    void toggleFull() {
+        if (!window) return;
+        if (!full) {
+            GetWindowPlacement(window, &placement);
+            MONITORINFO monitor{sizeof(MONITORINFO)};
+            GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor);
+            auto r = monitor.rcMonitor;
+            SetWindowLongPtrW(window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+            SetWindowPos(window, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED);
+        } else {
+            SetWindowLongPtrW(window, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+            SetWindowPlacement(window, &placement);
+            SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                         SWP_NOZORDER | SWP_NOSIZE | SWP_NOMOVE | SWP_FRAMECHANGED);
+        }
+        full = !full;
+    }
+
+    static LRESULT CALLBACK proc(HWND hwnd, UINT message, WPARAM w, LPARAM l) noexcept {
+        Impl* self = reinterpret_cast<Impl*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (message == WM_NCCREATE) {
+            self = static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, LONG_PTR(self));
+        }
+        if (self && !self->closing) try {
+            switch (message) {
+                case sourceClosed: self->notice = L"Source closed."; self->close(); return 0;
+                case WM_CLOSE: self->notice.clear(); self->close(); return 0;
+                case WM_TIMER: if (self->session) self->update(); return 0;
+                case WM_ERASEBKGND: return 1;
+                case WM_SIZE: self->resize(); return 0;
+                case WM_PAINT: ValidateRect(hwnd, nullptr); self->present(); return 0;
+                case WM_LBUTTONDBLCLK: self->toggleFull(); return 0;
+                case WM_RBUTTONUP:
+                    if (self->host.showControls) self->host.showControls();
+                    return 0;
+                case WM_KEYDOWN:
+                    if (w == VK_ESCAPE) {
+                        if (self->full) self->toggleFull();
+                        else { self->notice.clear(); self->close(); }
+                        return 0;
+                    }
+                    if (w == VK_F11) { self->toggleFull(); return 0; }
+                    if ((w == VK_LEFT || w == VK_RIGHT) && self->host.adjust) {
+                        self->host.adjust((w == VK_LEFT ? -1 : 1) * (GetKeyState(VK_CONTROL) < 0 ? 1 : 10));
+                        return 0;
+                    }
+            }
+        } catch (...) {
+            self->notice = L"Video stopped. " + errorText(winrt::to_hresult());
+            self->close();
+            return 0;
+        }
+        return DefWindowProcW(hwnd, message, w, l);
+    }
+
+    bool start(HWND selected, int delay) {
+        close();
+        try {
+            if (!GraphicsCaptureSession::IsSupported()) {
+                notice = L"Window capture isn't available on this PC.";
+                return false;
+            }
+            auto factory = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+            check_hresult(factory->CreateForWindow(selected, winrt::guid_of<IGraphicsCaptureItem>(),
+                                                   winrt::put_abi(item)));
+            source = selected;
+            if (!GetWindowThreadProcessId(source,&sourcePid)) winrt::throw_last_error();
+            size = item.Size();
+            if (size.Width <= 0 || size.Height <= 0) winrt::throw_hresult(E_INVALIDARG);
+            openedAt = clockNow();
+            shown = age = 0;
+            lastArrival = lastTitle = 0;
+            requested = std::clamp(delay, 0, maxVideoMs);
+            configure();
+
+            WNDCLASSEXW cls{sizeof cls};
+            cls.hInstance = GetModuleHandleW(nullptr);
+            cls.lpszClassName = videoClass;
+            cls.lpfnWndProc = proc;
+            cls.style = CS_DBLCLKS;
+            cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            cls.hIcon = LoadIconW(cls.hInstance, MAKEINTRESOURCEW(1));
+            RegisterClassExW(&cls);
+            window = CreateWindowExW(0, videoClass, L"Nouva  /  Delayed picture", WS_OVERLAPPEDWINDOW,
+                        CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, cls.hInstance, this);
+            if (!window) winrt::throw_last_error();
+            makeDevices();
+            pool = Direct3D11CaptureFramePool::CreateFreeThreaded(device, pixelFormat, 2, size);
+            session = pool.CreateCaptureSession(item);
+            closedToken = item.Closed([h = window](auto&&, auto&&) { PostMessageW(h, sourceClosed, 0, 0); });
+            session.StartCapture();
+            if (!SetTimer(window, 1, 10, nullptr)) winrt::throw_last_error();
+            ShowWindow(window, SW_SHOWNORMAL);
+            notice = L"Buffering picture...";
+            return true;
+        } catch (...) {
+            notice = L"Capture unavailable. " + errorText(winrt::to_hresult());
+            close();
+            return false;
+        }
+    }
+};
+
+Viewer::Viewer() : impl(std::make_unique<Impl>(*this)) {}
+Viewer::~Viewer() = default;
+bool Viewer::start(HWND window, int delay) { return impl->start(window, delay); }
+
+bool Viewer::choose(HWND owner, POINT where, int delay) {
+    std::vector<Choice> windows;
+    EnumWindows(collectWindow, LPARAM(&windows));
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, windows.empty() ?
+        L"No visible windows. Restore the source first." : L"Share one window locally");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    for (size_t i = 0; i < windows.size(); ++i)
+        AppendMenuW(menu, MF_STRING, UINT_PTR(i + 1), windows[i].text.c_str());
+    UINT selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_RIGHTALIGN,
+                                   where.x, where.y, 0, owner, nullptr);
+    DestroyMenu(menu);
+    if (!selected || selected > windows.size()) return false;
+    const auto& choice = windows[selected-1];
+    DWORD pid{};
+    if (!GetWindowThreadProcessId(choice.hwnd,&pid) || pid != choice.pid) {
+        impl->notice = L"That window closed. Choose another window.";
+        return false;
+    }
+    return start(choice.hwnd, delay);
+}
+
+void Viewer::stop() { impl->close(); impl->notice.clear(); }
+void Viewer::setDelay(int delay) {
+    impl->requested = std::clamp(delay, 0, maxVideoMs);
+    if (open() && (delay > impl->historyMs || delay + 250 < impl->historyMs)) impl->configure();
+}
+bool Viewer::open() const { return impl->window != nullptr; }
+void Viewer::show() {
+    if (open()) {
+        if (IsIconic(impl->window)) ShowWindow(impl->window, SW_RESTORE);
+        SetForegroundWindow(impl->window);
+    }
+}
+void Viewer::fullscreen() { impl->toggleFull(); }
+wstring Viewer::status() const { return impl->notice; }
+int Viewer::presented() const { return impl->shown; }
+int Viewer::frameAgeMs() const { return impl->age; }
+#ifdef NOUVA_VIEWER_TEST
+// The integration test owns the generated source. Read one scanline from
+// the selected frame, after GPU scaling and the presentation deadline.
+double Viewer::testBarFraction() const {
+    if (!impl->current) return -1;
+    auto size = impl->current->GetPixelSize();
+    auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                       D2D1::PixelFormat(swapFormat,D2D1_ALPHA_MODE_IGNORE));
+    Image sample;
+    check_hresult(impl->painter->CreateBitmap({size.width,1},nullptr,0,&props,sample.put()));
+    D2D1_RECT_U rect{0,size.height/2,size.width,size.height/2+1};
+    check_hresult(sample->CopyFromBitmap(nullptr,impl->current.get(),&rect));
+    D2D1_MAPPED_RECT row{};
+    check_hresult(sample->Map(D2D1_MAP_OPTIONS_READ,&row));
+    unsigned pixels = 0;
+    for (UINT i = 0; i < size.width; ++i) {
+        auto p = row.bits + i*4;
+        if (p[0] > 140 && p[1] < 110 && p[2] < 90) ++pixels;
+    }
+    check_hresult(sample->Unmap());
+    return double(pixels) / size.width;
+}
+#endif
+}

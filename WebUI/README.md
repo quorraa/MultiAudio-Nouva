@@ -1,248 +1,98 @@
-# MultiAudio Nouva Web Widget
+# Astra and WPF fallback
 
-`WebUI` is a Windows-only [ASP.NET Core](https://dotnet.microsoft.com/en-us/apps/aspnet) wrapper around the existing `MultiOutputAudioTester` backend for `MultiAudio Nouva`. It keeps the audio engine local and hidden, then exposes a polished browser control surface at `http://localhost:5057`.
+Use this page to run the retained C# applications. [Nouva's main Windows app](../README.md) has its own C++ engine and tray interface. Neither fallback controls the native process.
 
-## Current Routes
+## Choose a host
 
-- `/`, `/index.html`, `/astra`, `/astra/`: Astra (default).
-- `/legacy/`: historical control-surface archive.
-- `/legacy/v1/`, `/legacy/v2/`, `/legacy/v3/`: preserved versions.
-- Other archived pages: `launch`, `launch-neo`, `v2-Control`, `v2-Dashboard`,
-  `v2-Codex`, `v2-Tactile`, and `original`, beneath `/legacy/`.
-- Original version and launch URLs remain compatible, including absolute asset links.
-
-Astra has no external browser dependencies. HTML, CSS and JavaScript live in `wwwroot/astra/`.
-The historical pages retain their existing behavior and share the same API.
-
-## Dependencies
-
-- [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) to build and run the app locally
-- [ASP.NET Core](https://dotnet.microsoft.com/en-us/apps/aspnet), included with the .NET 8 SDK/runtime
-- [NAudio on NuGet](https://www.nuget.org/packages/NAudio/) through the referenced backend project
-- [Inno Setup 6](https://jrsoftware.org/isdl.php) if you want to build the Windows installer
-
-## What this gives you
-
-- Reuses the current audio engine, device enumeration, config persistence, live auto-sync, and calibration services.
-- Removes the WPF window from the control loop. The browser becomes the control surface.
-- Adds multiple route styles instead of a single page:
-  - `Astra` (default)
-  - `v1 Legacy`
-  - `v2 Control`
-  - `v2 Dashboard`
-  - `v2-Codex`
-  - `v2-Tactile`
-- Enforces safer live editing than the current desktop UI:
-  - Capture input, test tone mode, and playback-device assignments can only change while stopped.
-  - Volume, delay, master route, master volume, calibration mic, and auto-sync settings remain adjustable while running.
-- Adds device customization for playback endpoints:
-  - alias / custom speaker name
-  - explicit icon type override
-  - config-backed persistence
-
-## Architecture
-
-- `Program.cs`
-  - Hosts the local web app and maps JSON API endpoints.
-- `Services/AudioControlService.cs`
-  - Replaces the WPF view-model role for browser usage.
-  - Manages in-memory state, validation, config saving, start/stop, calibration, logs, and live output metrics.
-- `wwwroot/astra/`
-  - Default Astra control surface.
-- `wwwroot/legacy/`
-  - Archive index and preserved historical control surfaces.
-- `wwwroot/device-icons/`
-  - shared SVG icon assets used by launch and dashboard surfaces.
-
-## API surface
-
-- `GET /api/state`
-- `GET /api/telemetry-state`
-- `GET /api/events`
-- `GET /api/telemetry`
-- `POST /api/start`
-- `POST /api/stop`
-- `POST /api/calibrate`
-- `POST /api/calibrate/cancel`
-- `POST /api/refresh-devices`
-- `POST /api/open-config-folder`
-- `POST /api/outputs`
-- `POST /api/outputs/{slotIndex}/mute`
-- `POST /api/outputs/{slotIndex}/solo`
-- `POST /api/outputs/{slotIndex}/ping`
-- `DELETE /api/outputs/{slotIndex}`
-- `PUT /api/settings`
-- `PUT /api/outputs/{slotIndex}`
-- `PUT /api/device-profiles`
-
-## Device Customization
-
-Supported routes expose a `Customize` action on the selected output. That popup lets you store:
-
-- `Custom Name`
-- `Device Type`
-  - `auto`
-  - `speaker`
-  - `bookshelf`
-  - `soundbar`
-  - `portable`
-  - `headphones`
-
-This is persisted into the shared local config:
-
-```json
-"DeviceProfiles": {
-  "{device-id}": {
-    "Alias": "Desk Monitors",
-    "IconType": "bookshelf"
-  }
-}
-```
-
-The same device-profile data also drives icon selection in the routes that use the SVG device icon system.
-
-## Run
-
-From the repository root:
+From the repository root on Windows, with the .NET 8 SDK or a compatible newer SDK and the .NET 8 Windows Desktop and ASP.NET Core runtimes available, run one of these commands.
 
 ```powershell
-dotnet run --project .\WebUI\WebUI.csproj
+# Astra in the default browser
+dotnet run --project .\WebUI\WebUI.csproj -c Release --no-launch-profile
+
+# Original WPF window
+dotnet run --project .\MultiOutputAudioTester\MultiOutputAudioTester.csproj -c Release
 ```
 
-Then open:
+Astra uses ASP.NET Core and the C# audio services referenced from the WPF project. Both use NAudio 2.2.1. The existing solution builds the WPF project. Build the web host directly with `dotnet build .\WebUI\WebUI.csproj -c Release`.
 
-```text
-http://localhost:5057
-```
+[Directory.Build.props](Directory.Build.props) redirects the web host to `WebUI\artifacts\bin\Release\net8.0-windows` and intermediates to `WebUI\artifacts\obj`. Run the development host from the WebUI directory so it can find `wwwroot`, or use `dotnet run` as shown above.
 
-The app now opens the default browser automatically on startup.
+Quit playback in the other hosts before switching. The two C# hosts share `%LOCALAPPDATA%\MultiOutputAudioTester\config.json`. They do not coordinate writes across processes. Native Nouva can import this file on first launch and saves separately. None of the native profile or timing changes are sent to Astra.
 
-To suppress browser auto-open for automation or headless runs:
+## Browser and routing
+
+Astra listens on localhost. Use the URL printed on startup. It tries ports 5057 through 5080, then asks Windows for a free port. Set `MULTIAUDIO_WEBUI_PORT` to a specific port from 1024 through 65535 to pin it. Set `MULTIAUDIO_NO_BROWSER=1` to suppress automatic launch. Closing a browser tab leaves the host running. Use Ctrl+C in its terminal to stop it.
+
+| URL | Purpose |
+| --- | --- |
+| `/`, `/index.html`, `/astra`, `/astra/` | Astra listening room and mixing console |
+| `/legacy/` | Index of older designs |
+| `/legacy/v1/`, `/legacy/v2/`, `/legacy/v3/` | Original versioned interfaces |
+| `/legacy/launch/`, `/legacy/launch-neo/`, `/legacy/original/` | Archived launch pages and shell |
+| `/legacy/v2-Control/`, `/legacy/v2-Dashboard/`, `/legacy/v2-Codex/`, `/legacy/v2-Tactile/` | Alternate v2 interfaces |
+
+The original launch and version paths still resolve, including their asset links. The default page and assets are in [wwwroot/astra](wwwroot/astra). Every page on one host shares the same engine.
+
+## Operating differences
+
+- Select a Windows recording endpoint or use the test tone. Use an existing cable or Stereo Mix endpoint for desktop sound in this host.
+- Stop streaming before refreshing devices, changing an input or test tone, assigning a device, adding an output or removing one. Fresh configurations start with three empty slots. One or more slots can be saved.
+- Volume, delay, reference, master gain, mute and solo are available while playing. Speaker aliases and icon overrides are stored in `DeviceProfiles` by endpoint ID. Supported icon values are `auto`, `speaker`, `bookshelf`, `soundbar`, `portable` and `headphones`.
+- The manual four-beat check cycles through four speaker pitches, with an accent at the beginning of each group. Add a little delay to the earlier speaker. The displayed beat is a source clock.
+- The **Sync noise** toggle controls acoustic markers independently of clicks. Fresh sync settings are `MonitorOnly` and 1.6% marker level. Inspect both input selections before playback. The legacy host may pick an available recording device when a saved one is absent. Select **Off** to avoid automatic room monitoring.
+- Choose a comfortable Windows endpoint volume before pinging or calibrating. These actions can bypass regular mix gain. Legacy calibration can write microphone captures and analysis under `%LOCALAPPDATA%\MultiOutputAudioTester\diagnostics`. Logs go to the sibling `logs` folder even with a configuration override.
+
+See the [backend review](../docs/astra-backend-review.md) for known limitations. The [0.76.0 release record](../docs/releases/v0.76.0.md) describes the original package.
+
+## Local API
+
+[Program.cs](Program.cs) owns the localhost routes. [AudioControlService.cs](Services/AudioControlService.cs) serializes most commands and owns host state. [Requests.cs](Models/Requests.cs) defines the update bodies. All paths below include the `/api` prefix. Slot numbers start at 1. The host rejects mismatched browser origins.
+
+| Method | Paths |
+| --- | --- |
+| GET | `/api/health`, `/api/state`, `/api/telemetry-state` |
+| GET, server-sent events | `/api/events` for state, `/api/telemetry` for meters |
+| POST | `/api/start`, `/api/stop`, `/api/refresh-devices`, `/api/open-config-folder` |
+| POST | `/api/calibrate`, `/api/calibrate/cancel`, `/api/sync-tick/toggle` |
+| POST | `/api/outputs`, `/api/outputs/{slotIndex}/mute`, `/api/outputs/{slotIndex}/solo`, `/api/outputs/{slotIndex}/ping` |
+| DELETE | `/api/outputs/{slotIndex}` |
+| PUT | `/api/settings`, `/api/outputs/{slotIndex}`, `/api/device-profiles` |
+
+Normal JSON responses use camelCase property names, omit nulls and serialize enums as strings. SSE uses PascalCase names and numeric enums. A slow SSE client can miss intermediate updates. Refresh the current state when reconnecting.
+
+Read a fresh state before writing. PUT replaces the supplied model as a unit and a stale form can overwrite another client's edit. A successful response means the change reached the in-memory model. Check the configuration file and logs if persistence matters.
+
+| PUT resource | Request fields |
+| --- | --- |
+| Settings | `selectedInputDeviceId`, `selectedCalibrationInputDeviceId`, `useTestTone`, `masterVolumePercent`, `autoSyncMode`, `markerLevelPercent` |
+| Output | `selectedDeviceId`, `volumePercent`, `delayMilliseconds`, `isTimingMaster` |
+| Device profile | `deviceId`, `alias`, `iconType` |
+
+## Test in isolation
+
+Run the local regression checks from the repository root.
 
 ```powershell
-$env:MULTIAUDIO_NO_BROWSER=1
-dotnet run --project .\WebUI\WebUI.csproj
+dotnet run --project .\tests\AudioControlTests\AudioControlTests.csproj -c Release
+dotnet run --project .\tests\SyncTickTests\SyncTickTests.csproj -c Release
+node --test --test-isolation=none tests/astra_visualizer.test.mjs
 ```
 
-To force a specific port:
+For the HTTP checks, start a new host with a unique config path in a disposable terminal. Choose a free test port so the client cannot target a live session.
 
 ```powershell
-$env:MULTIAUDIO_WEBUI_PORT=5057
-dotnet run --project .\WebUI\WebUI.csproj
-```
-
-## Packaging
-
-Portable build:
-
-```powershell
-.\scripts\publish-portable.ps1
-```
-
-Versioned portable build:
-
-```powershell
-.\scripts\publish-portable.ps1 -Version 0.75.0
-```
-
-Installer build with Inno Setup 6:
-
-```powershell
-.\scripts\build-installer.ps1 -Version 0.75.0
-```
-
-Installer dependency:
-
-- [Inno Setup 6](https://jrsoftware.org/isdl.php)
-
-Outputs:
-
-- Portable app folder:
-  `dist\portable\win-x64\app`
-- Portable zip:
-  `dist\portable\MultiAudioNouva-<version>-win-x64-portable.zip`
-- Installer:
-  `dist\installer\MultiAudioNouva-<version>-setup.exe`
-
-## Cleanup Helpers
-
-WebUI temp/build cleanup:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-webui-temp.ps1 -IncludeArtifactsCache
-```
-
-WPF-generated obj cleanup:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-wpf-obj.ps1
-```
-
-Include release-generated WPF obj too:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-wpf-obj.ps1 -IncludeRelease
-```
-
-These scripts are intentionally restricted to generated temp/build artifacts and do not target live source files or `wwwroot`.
-
-## Astra verification
-
-Build: `dotnet build WebUI/WebUI.csproj` from the repository root.
-
-Use an isolated configuration for tests (the ordinary app still uses the existing LocalAppData config):
-
-```powershell
-$env:MULTIAUDIO_CONFIG_PATH = "$PWD/artifacts/astra-test/config.json"
+$testFolder = Join-Path ([IO.Path]::GetTempPath()) ("Nouva-Astra-" + [guid]::NewGuid().ToString("N"))
+$env:MULTIAUDIO_CONFIG_PATH = Join-Path $testFolder 'config.json'
 $env:MULTIAUDIO_WEBUI_PORT = '5099'
 $env:MULTIAUDIO_NO_BROWSER = '1'
-dotnet run --project WebUI/WebUI.csproj --no-launch-profile
+dotnet run --project .\WebUI\WebUI.csproj -c Release --no-launch-profile
 ```
 
-In another terminal, run `python tests/astra_api_smoke.py http://localhost:5099`.
-This checks routing, rejected requests, output lifecycle, duplicate assignment rollback,
-and mute/solo state. It changes only the test host's route state and does not start playback.
-`GET /api/health` returns a lightweight host-health response.
+In a second terminal check the printed URL, then run `python tests/astra_api_smoke.py http://localhost:5099`. This changes test routes, exercises validation and checks Astra and the archive without starting playback. The optional `python tests/astra_sync_engine.py http://localhost:5099` changes route assignments and starts a muted virtual playback check. It requires the exact VB-Audio virtual cable endpoint and a separate, disposable, idle test host. Stop the host with Ctrl+C. Review and remove only the test files created in this run.
 
-Astra accepts both historical SSE property casing and REST JSON casing. Meter updates use
-the separate telemetry stream, avoiding rebuilding focused controls on each audio frame.
-Actual speaker latency, audible quality and room-microphone calibration need hardware listening tests.
+## Legacy packaging
 
-## Astra studio controls
+The original `scripts/publish-portable.ps1` and `scripts/build-installer.ps1` target Astra 0.76.0. The installer requires Inno Setup 6. These scripts can stop matching published processes and replace files under `dist\portable` and `dist\installer`. Keep `wwwroot` alongside a published Astra executable. For the tray app use [publish-native.ps1](../scripts/publish-native.ps1), which writes to `dist\native`.
 
-The default listening room arranges outputs around the source. Select a speaker or channel number to edit it in the adjacent controls. Switch to Mixing console for simultaneous channel strips with vertical faders. Source setup, synchronization, session logs and signal history open from the left tool rail. Transport and master volume remain visible.
-
-Device positions represent routing layout, not physical distances. Connections animate only when fresh telemetry reports signal activity. The 30-second graph displays measured peak amplitude in dBFS and supports hold and peak reset.
-
-Keyboard shortcuts: Space starts/stops, D dims/restores, and / focuses output search. Shortcuts do not intercept typing or open dialogs.
-
-## Four-beat synchronization check
-
-Enable the four-beat tick while streaming. Each output keeps a fixed short click: 1 low (700 Hz), 2 mid (1400 Hz), 3 high (2800 Hz), 4 bright (4200 Hz); voices repeat after four outputs. Beats occur once a second, with a stronger first beat every four seconds.
-
-Compare two speakers by muting the others. The click heard first identifies the earlier speaker: add delay to it in 10 ms steps, then 1 ms until the clicks merge. Align the strong first beats to avoid whole-second mismatch. Four-second offsets remain ambiguous.
-
-All clicks share one source-frame clock and enter each output before delay and volume processing. Re-enabling restarts at beat 1. The screen shows source generation, not acoustic arrival. Legacy tick controls use the same engine sound.
-
-Verification:
-
-- `node --test --test-isolation=none tests/astra_visualizer.test.mjs`
-- `dotnet run --project tests/SyncTickTests/SyncTickTests.csproj -- artifacts/astra-test/four-beat-sync.wav`
-- `python tests/astra_sync_engine.py http://localhost:5100` against a separate idle test host with `MULTIAUDIO_CONFIG_PATH` set to disposable test data. This requires a VB-Audio virtual endpoint and uses zero output/master volume.
-
-See [backend review](../docs/astra-backend-review.md) for future reliability and telemetry improvements.
-
-### Output count and sync sounds
-
-Saved configurations now preserve any output count of one or more; reducing to two outputs no longer restores a third on restart. Fresh installs still start with three empty routes.
-
-Remove the selected output using the visible **Remove output** action above the channel picker, or the × at the top of its channel strip. Stop streaming before adding or removing outputs.
-
-The workspace header exposes two independent controls:
-
-- **Sync noise: ON/OFF** disables/enables the acoustic auto-sync markers and measurement mode. Turning it off leaves manual delays and the four-beat tick available.
-- **4-beat tick / Stop tick** starts/stops the audible four-tone check while streaming.
-
-Muting marker noise clears its internal delay line so queued marker samples do not continue into new audio blocks. Audio already buffered by an output device can still take time to finish playing.
-
-Regression checks: `dotnet run --project tests/AudioControlTests/AudioControlTests.csproj`.
+The older [WebUI cleanup](../scripts/cleanup-webui-temp.ps1) and [WPF cleanup](../scripts/cleanup-wpf-obj.ps1) scripts handle specific generated files. Review their targets before use, especially optional release or artifacts cleanup. They aren't needed for native builds.

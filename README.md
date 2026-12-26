@@ -1,207 +1,114 @@
 # MultiAudio Nouva
 
-`MultiAudio Nouva` is a Windows-first multi-output audio routing and sync toolset. The original desktop host lives in `MultiOutputAudioTester`, and the current primary control surface lives in `WebUI` as a local browser app backed by the same audio engine.
+Nouva sends one Windows audio source to several speakers. Open it from the notification area beside the clock. Adjust a speaker, add another, or check the timing without leaving your music or movie.
 
-## Astra is the default
+**[Download the Windows x64 installer](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.0/MultiAudioNouva-1.1.0-win-x64-setup.exe)** · [First steps with pictures](docs/first-steps.md) · [Portable ZIP](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.0/MultiAudioNouva-1.1.0-win-x64-portable.zip) · [Release and checksums](https://github.com/quorraa/MultiAudio-Nouva/releases/tag/v1.1.0)
 
-Open `/` or `/astra/` for Astra: responsive source and output controls, live signal meters,
-master and per-output gain, delay, mute/solo, device profiles, synchronization and calibration.
-Connection loss disables commands; errors are shown in the control surface.
+The primary app is a single **Windows x64 executable** built in C++20 with a statically linked C++ runtime. It uses Windows audio, graphics and shell APIs. There is no .NET installation, browser engine, local web server, package restore or separate Visual C++ redistributable required to run it. The [Astra and WPF fallback](WebUI/README.md) remains available separately.
 
-Previous pages are preserved under `WebUI/wwwroot/legacy/`. `/legacy/` is the archive index.
-Versions v1, v2, and v3 remain available at `/legacy/v1/`, `/legacy/v2/`, and `/legacy/v3/`.
-Their original URLs (including assets) continue to work. Launch Deck, Launch Neo, the
-v2 variants, and the original root shell are also archived. All pages share one engine.
+![Nouva mixer showing three example speakers, per-speaker levels, mute and delay, and the fixed transport](docs/screenshots/native/mix.png)
 
-Backend improvements include ordered atomic config writes, pending-save flushing at shutdown,
-validation before duplicate device assignments, finite-number and sync-mode checks, cross-origin
-API protection, and proper 404 responses. Existing audio processing and desktop host are retained.
+*The screenshots in this guide use the actual widget renderer with synthetic devices and levels.*
 
-See [WebUI documentation](WebUI/README.md) for run instructions and API details.
+## First launch
 
-## Historical WebUI Screenshots
+Use Windows 10 version 2004 or later, or Windows 11, on x64. The build targets Windows SDK 10.0.19041 or newer. Verification was on Windows 11.
 
+1. Run the installer, select **Next**, choose any optional shortcuts, then select **Install**. Leave **Open Nouva** checked and select **Finish**. For the portable edition, extract the ZIP and run `MultiAudioNouva.exe`.
+2. In the setup guide choose **Loopback** to copy an existing playback device to additional speakers. For timing control over every speaker, use **VB-CABLE**. Send the player to **CABLE Input** and choose **CABLE Output** in Nouva. **Test tone** lets you try the app without a driver or player.
+3. Select **Choose speakers**, check your physical speakers and turn down their volume before pressing **Test**. Select **Review setup**, then **Save and open Mix**. Start your music and press **Play**. Raise Master gradually.
 
-### Launch Deck
+The [illustrated setup guide](docs/first-steps.md) includes driver installation, how to undo a routing change, and help for silence or echoes. To repeat setup, stop playback and press **Ctrl + G** in Nouva or use the tray menu's **Setup guide**. A saved mix opens directly. Both editions use the same per-user profile.
 
-![Launch Deck device/profile check](docs/screenshots/launch-device-profile-check.png)
+The [1.1.0 release](docs/releases/v1.1.0.md) is unsigned. Use the release assets and compare their SHA-256 checksums. Windows may display a publisher warning. Quit any running copy before updating. The installer also adds **Nouva first steps** to Start for offline help.
 
-### Launch Deck Customize Dialog
+Click the reel icon to open or hide the widget. Check the Windows tray overflow if the icon isn't beside the clock. Pin keeps the widget open when you click elsewhere. Hiding it leaves playback running. Right-click the icon for transport, Dim, Picture, device refresh and **Quit Nouva**.
 
-![Launch Deck customize dialog](docs/screenshots/launch-device-profile-dialog.png)
+## Get sound to the right speakers
 
-### v2 Dashboard
+1. Turn the master down for the first check. Select the source at the top of **Mix**. Choose a recording input, a playback device under **Loopback**, or the internal 440 Hz test tone.
+2. Select **Add output** for each speaker. Start with one, press **Play**, and raise the level gradually. You can add, replace and remove speakers while playing.
+3. Drag the master or a speaker fader. Select a number for exact entry. Each row has mute, solo and a delay control from 0 to 2,000 ms. Hold the plus or minus button to repeat. Shift changes the step to 10 ms.
+4. Select the speaker name to replace its device. The three-dot menu offers a short identification tone, a custom name and icon, reference selection, reset and removal. The identification tone respects the current level, mute, solo and Dim, including when playback is stopped.
 
-![v2 Dashboard device/profile check](docs/screenshots/v2-dashboard-device-profile-check.png)
+**For music with VB-CABLE**, send the player to **CABLE Input**, select **CABLE Output** as the recording source at the top of Mix, and add your physical speakers below. If Windows already uses CABLE Input as its default playback device, the player can stay on Default. To send only one app to the cable, use the Windows volume mixer to set its playback device. Keep Windows "Listen to this device" off for the cable to avoid a second copy.
 
-### v2 Dashboard Customize Dialog
+**For Windows loopback**, select the playback device carrying the mix. That device still plays the original audio. Use a source you don't also hear directly when you want all speakers under Nouva's timing control.
 
-![v2 Dashboard customize dialog](docs/screenshots/v2-dashboard-device-profile-dialog.png)
+Nouva blocks routing a loopback endpoint into itself and recognizes common virtual cable pairs. Avoid other routes that feed an output back to its input, including a live microphone near its own speakers. Nouva leaves the Windows default devices and endpoint volume settings alone.
 
-## Stack
+## Match the speakers
 
-- Windows desktop app
-- C# / [.NET 8](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
-- WPF desktop host
-- [ASP.NET Core](https://dotnet.microsoft.com/en-us/apps/aspnet) local web host
-- [NAudio](https://www.nuget.org/packages/NAudio/) for WASAPI capture, playback, metering, and sample-provider plumbing
+[Open the Timing screenshot](docs/screenshots/native/timing.png) · [Open the Activity screenshot](docs/screenshots/native/activity.png)
 
-## Project Layout
+| Profile | Base queue target | When to try it |
+| --- | ---: | --- |
+| Live | 32 ms | Video, games and responsive controls. Requests shorter audio periods where supported. |
+| Music | 64 ms | Default for everyday listening. |
+| Stable | 140 ms | Give the engine more room when the PC is busy or playback breaks up. |
 
-```text
-MultiOutputAudioTester.sln
-MultiOutputAudioTester/
-  App.xaml
-  MainWindow.xaml
-  MultiOutputAudioTester.csproj
-  Config/
-  Helpers/
-  Models/
-  Services/
-  ViewModels/
-WebUI/
-  WebUI.csproj
-  Services/
-  Models/
-  wwwroot/
-docs/
-  screenshots/
-scripts/
-README.md
-```
+The target is part of the audio path. The engine can increase it for a device's period. Speaker delay, driver buffering and wireless processing also affect what reaches your ears. **Activity** shows each output's queue, rate correction in parts per million, gap count, mix rate, period and retries. A missing speaker keeps its settings. If the preferred timing reference is missing, another playing output takes over until it returns.
 
-## Main Capabilities
+- **By ear** — While playing, open **Timing** and turn on **Play clicks**. Listen to two speakers at a time. Add delay to the earlier one. Four pitches repeat in output order and every fourth beat begins a new accented group.
+- **One-time check** — Choose a room microphone, place it at your listening position, and select **Measure**. Confirm before any sound plays. Music fades down for one short rising sweep and one falling sweep per audible speaker. Review arrival, confidence and the proposed delay before selecting **Apply delays**. With a single match, **Use for picture** saves the arrival estimate and leaves the speaker delay alone.
+- **Optional live checks** — With playback running and a microphone selected, use **Live sync off** to choose **Monitor only** or **Auto-align**. Confirm to enable brief, periodic microphone checks. Quiet probes can be audible. Monitor reports readings. Auto-align adds temporary delay only after a complete, sufficiently confident check. Stop live sync or stop playback to restore the manual values. This mode always starts off.
 
-- Enumerates Windows recording and playback devices.
-- Captures one live input and fans it out to multiple playback routes.
-- Provides per-route volume and delay control.
-- Provides a global master volume.
-- Supports route add/remove while stopped.
-- Preserves calibration and live auto-sync support.
-- Supports room-mic-assisted drift and alignment workflows.
-- Saves local settings in `%LocalAppData%\MultiOutputAudioTester\config.json`.
-- Supports per-device alias and icon customization in the WebUI.
+Room-check audio is processed in memory. No microphone recording is saved by the native app. Quality depends on the room, microphone, source content and the devices' own processing.
 
-## Device Customization
+**Everyday use with wireless speakers** — Start with Music and leave Live sync off. Let the speakers wake up before measuring. If only some speakers match, keep your previous delays and repeat in a quieter room. Once they all match, apply the delays and listen normally. Nouva remembers the values. A wireless speaker can reopen with different latency. If you hear an echo after reconnecting, measure again. If you hear dropouts under load, check the gap counters in Activity and try Stable.
 
-The WebUI now lets you customize playback-device presentation from the selected-output panel in supported routes.
+## Watch a delayed picture
 
-What you can customize:
+![Picture controls with automatic speaker estimation, manual trim and a window selector](docs/screenshots/native/picture.png)
 
-- `Custom Name`
-- `Device Type`
-  - `Auto detect`
-  - `Speaker`
-  - `Bookshelf speakers`
-  - `Soundbar`
-  - `Portable speaker`
-  - `Headphones`
+1. Keep using your normal, updatable browser or player. Start the audio route in Nouva.
+2. Open **Picture**, leave **Follow speakers** selected and choose **Choose a window**. Select just the browser or player window. A separate local viewer shows the delayed picture. Use the original window for navigation, sign-in and playback controls.
+3. If the picture leads the sound, increase picture delay. If the picture lags, decrease it. The adjustment is saved as a trim in Follow mode. **Fixed delay** holds an absolute 0 to 3,000 ms regardless of route changes.
+4. In the viewer, Left and Right change delay by 10 ms. Hold Ctrl for 1 ms. F11 or double-click toggles full screen. Right-click to return to Picture. Escape leaves full screen, then closes the viewer. **Stop viewer** leaves sound running.
 
-This data is appended to the local config file under `DeviceProfiles`.
+The estimate uses the longest audible route's current queue and either its room measurement or reported device latency. It cannot see every delay inside a TV, Bluetooth speaker or display. A 1 ms control step is finer than most display frame intervals. Keep the source open and restored. Protected content may appear black. The viewer copies picture only and does not record or transmit frames.
 
-Example:
+## Keys and command line
 
-```json
-"DeviceProfiles": {
-  "{device-id}": {
-    "Alias": "Desk Monitors",
-    "IconType": "bookshelf"
-  }
-}
-```
-
-## Dependencies
-
-- Windows 10/11
-- [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) or newer SDK with the .NET 8 desktop runtime installed
-- [Visual Studio 2022 Community](https://visualstudio.microsoft.com/vs/community/) or newer with `.NET desktop development`, or the `dotnet` CLI
-- Internet access for the first NuGet restore so [NAudio](https://www.nuget.org/packages/NAudio/) can be downloaded
-- Your existing capture setup:
-  - Stereo Mix enabled in Windows if you want to capture system audio that way
-  - or [VB-CABLE / Virtual Audio Cable](https://vb-audio.com/Cable/) already installed and routed on your machine
-
-External dependency links:
-
-- [.NET 8 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/8.0)
-- [Visual Studio 2022 Community](https://visualstudio.microsoft.com/vs/community/)
-- [NAudio on NuGet](https://www.nuget.org/packages/NAudio/)
-- [VB-CABLE / Virtual Audio Cable](https://vb-audio.com/Cable/)
-- [ASP.NET Core](https://dotnet.microsoft.com/en-us/apps/aspnet)
-- [Inno Setup 6](https://jrsoftware.org/isdl.php)
-
-## Build And Run
-
-From the repository root:
+| In the widget | Action |
+| --- | --- |
+| Space | Start or stop with no button focused. Activate a focused button. |
+| D | Toggle temporary -20 dB Dim |
+| Ctrl + G | Open Setup guide while stopped |
+| Ctrl + 1 through 4 | Mix, Timing, Picture, Activity |
+| Tab / Shift + Tab | Move among visible controls |
+| Arrows / Shift + arrows | Fine or larger changes to the focused number or slider |
+| Enter / Escape | Activate or confirm / cancel an edit, go back or hide |
+| Page Up / Page Down | Scroll on smaller screens or with many outputs |
+| F1 | Show the shortcut guide |
 
 ```powershell
-dotnet restore .\MultiOutputAudioTester.sln
-dotnet build .\MultiOutputAudioTester.sln
-dotnet run --project .\WebUI\WebUI.csproj
+$app = '.\dist\native\win-x64\MultiAudioNouva.exe'
+& $app --show
+& $app --setup
+& $app --tray
+& $app --quit
 ```
 
-If you want the old desktop host instead:
+Launching again opens the existing widget for the same profile. `--tray` starts hidden. `--independent --tray` asks Windows Explorer to launch the app from a terminal that may be torn down. `--config "C:\path\profile.json"` selects a separate profile, disables import and scopes show/quit to that profile. The folder must be writable for settings to persist.
+
+## Settings and fallback
+
+Nouva starts stopped. On the first ordinary launch it tries a read-only import from `%LOCALAPPDATA%\MultiOutputAudioTester\config.json`. Assigned, distinct devices, names, icons, gains, delays, test-tone choice, microphone selection and the reference carry over where supported. Empty placeholders are omitted and gains are rounded to whole percentages. No microphone monitoring or capture starts automatically. Missing devices stay assigned.
+
+Native changes go to `%LOCALAPPDATA%\MultiAudioNouva\settings.json`. Settings are replaced atomically. If the file is unreadable, saving is disabled so you can recover it. If a write fails, the widget offers a retry. **Activity** opens this folder and the recent session log. The bounded `settings.json.session.log` is replaced each run. An explicit log export writes `last-session.txt`. Logs can include local device names. Window titles and captured media are excluded.
+
+To go back, quit Nouva and [run Astra or WPF](WebUI/README.md). They continue to use their original settings and .NET audio engine. Native changes aren't copied back.
+
+## Build and verify
+
+Install Visual Studio Build Tools with the **Desktop development with C++** workload, x64 MSVC with C++20 support, and a recent Windows SDK including C++/WinRT headers. Run from the repository root in PowerShell.
 
 ```powershell
-dotnet run --project .\MultiOutputAudioTester\MultiOutputAudioTester.csproj
+.\scripts\build-native.ps1 -Test
+.\scripts\publish-native.ps1
 ```
 
-## Bluetooth Device Setup
+The first command builds the executable and runs deterministic checks. The second builds, tests and verifies the one-file ZIP. Add `-Installer` to the publish command for optional Inno Setup 6 packaging. [Native development and testing](docs/native-development.md) covers opt-in desktop, virtual audio, graphics, accessibility, recovery and hardware checks.
 
-Bluetooth outputs must be paired in Windows and actively connected before they will appear as usable playback targets in the app.
-
-1. Pair the speaker or headphones in Windows Bluetooth settings.
-2. Make sure the device shows as connected, not just paired.
-3. Start the app only after the device is connected if you want it to appear immediately.
-4. If the app is already open when you connect the device, click `Refresh Devices`.
-
-If you are using virtual routing instead of a physical Bluetooth source, install [VB-CABLE](https://vb-audio.com/Cable/) first and make sure its endpoints appear in Windows before launch.
-
-Paired device in Windows Bluetooth settings:
-
-![Paired Bluetooth device](WindowsBluetoothSetup/Screenshot%202026-04-04%20192915.png)
-
-Connected device in Windows Bluetooth settings:
-
-![Connected Bluetooth device](WindowsBluetoothSetup/Screenshot%202026-04-04%20192930.png)
-
-## Cleanup Scripts
-
-Safe temporary/build cleanup:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-webui-temp.ps1 -IncludeArtifactsCache
-```
-
-Safe WPF-generated obj cleanup:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-wpf-obj.ps1
-```
-
-Include release WPF obj as well:
-
-```powershell
-pwsh -ExecutionPolicy Bypass -File .\scripts\cleanup-wpf-obj.ps1 -IncludeRelease
-```
-
-These scripts are intended to clean generated files only. They do not target `wwwroot`, `dist`, or source files.
-
-## Config And Logs
-
-Local config:
-
-```text
-%LocalAppData%\MultiOutputAudioTester\config.json
-```
-
-Session logs:
-
-```text
-%LocalAppData%\MultiOutputAudioTester\logs\
-```
-
-Calibration diagnostics:
-
-```text
-%LocalAppData%\MultiOutputAudioTester\diagnostics\
-```
+For maintainers, see [AGENTS.md](AGENTS.md), [product goals](PRODUCT.md), [design system](DESIGN.md), [Astra backend findings](docs/astra-backend-review.md) and the [archived 0.76.0 notes](docs/releases/v0.76.0.md).

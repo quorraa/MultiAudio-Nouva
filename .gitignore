@@ -15,6 +15,7 @@ WebUI/artifacts_*/
 
 # Claude / tooling
 .claude/
+.impeccable/
 .playwright-mcp/
 
 # Scratch/test files
