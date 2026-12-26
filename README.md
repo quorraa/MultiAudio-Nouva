@@ -12,9 +12,11 @@ The primary app is a single **Windows x64 executable** built in C++20 with a sta
 
 ## First launch
 
+[Download the captioned setup video (1:55, MP4)](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.0/MultiAudioNouva-1.1.0-setup-guide.mp4) · [English subtitles (SRT)](https://github.com/quorraa/MultiAudio-Nouva/releases/download/v1.1.0/MultiAudioNouva-1.1.0-setup-guide.en.srt)
+
 Use Windows 10 version 2004 or later, or Windows 11, on x64. The build targets Windows SDK 10.0.19041 or newer. Verification was on Windows 11.
 
-1. Run the installer, select **Next**, choose any optional shortcuts, then select **Install**. Leave **Open Nouva** checked and select **Finish**. For the portable edition, extract the ZIP and run `MultiAudioNouva.exe`.
+1. Run the installer and select **Next**. Choose any optional shortcuts, then select **Next** again to install. Leave **Open Nouva** checked and select **Finish**. For the portable edition, extract the ZIP and run `MultiAudioNouva.exe`.
 2. In the setup guide choose **Loopback** to copy an existing playback device to additional speakers. For timing control over every speaker, use **VB-CABLE**. Send the player to **CABLE Input** and choose **CABLE Output** in Nouva. **Test tone** lets you try the app without a driver or player.
 3. Select **Choose speakers**, check your physical speakers and turn down their volume before pressing **Test**. Select **Review setup**, then **Save and open Mix**. Start your music and press **Play**. Raise Master gradually.
 
