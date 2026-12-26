@@ -26,6 +26,10 @@ public:
 #ifdef NOUVA_VIEWER_TEST
     HWND testHandle() const;
     double testBarFraction() const;
+    SIZE testHistorySize() const;
+    uint64_t testHistoryBytes() const;
+    void testLimitHistory(uint64_t bytes);
+    std::vector<uint32_t> testOutputPatch(RECT rect) const;
 #endif
     std::function<void(int)> adjust;
     std::function<void()> showControls;

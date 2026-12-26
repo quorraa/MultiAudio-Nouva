@@ -104,17 +104,44 @@ Match pairedArrival(Match rising, Match falling) {
     return {(rising.delayMs + falling.delayMs + 1) / 2, std::min(rising.percent, falling.percent)};
 }
 
+static int historySlots(int fps, int delay) {
+    // Allow for the displayed image, capture jitter and two arrivals per tick.
+    return 3 + (fps * (delay + 35) + 999) / 1000;
+}
+
+static FrameBudget fitHistory(int width, int height, int slots, int fps, uint64_t bytes, double scale) {
+    const auto pixels = bytes / 4 / slots;
+    if (!pixels) return {};
+    scale = std::min(scale, std::sqrt(double(pixels) / (double(width) * height)));
+    // Even a one-pixel-wide strip needs at least one pixel on its short axis.
+    int w = std::clamp(int(width * scale), 1, int(pixels));
+    int h = std::clamp(int(height * scale), 1, int(pixels / w));
+    return {w, h, slots, fps};
+}
+
 FrameBudget frameBudget(int width, int height, int delay) {
-    // Limit the history textures to 128 MiB of BGRA pixels, independent of
-    // source resolution. At long delays reduce sampling cadence and resolution.
+    // Keep the detached, resizable viewer's smaller working set.
     width = std::max(1, width);
     height = std::max(1, height);
     delay = std::clamp(delay, 0, maxVideoMs);
     const int fps = delay <= 350 ? 60 : delay <= 850 ? 40 : delay <= 1600 ? 30 : 24;
-    const int slots = 3 + (fps * (delay + 35) + 999) / 1000;
-    const double pixels = 128. * 1024 * 1024 / 4 / slots;
-    const double scale = std::min({1., 2560. / width, 1440. / height,
-                                   std::sqrt(pixels / (double(width) * height))});
-    return {std::max(1, int(width * scale)), std::max(1, int(height * scale)), slots, fps};
+    return fitHistory(width,height,historySlots(fps,delay),fps,viewerHistoryBytes,
+                      std::min({1., 2560. / width, 1440. / height}));
+}
+
+FrameBudget overlayBudget(int width, int height, int delay, uint64_t bytes) {
+    width = std::max(1, width);
+    height = std::max(1, height);
+    delay = std::clamp(delay, 0, maxVideoMs);
+    bytes = std::min(bytes, maxOverlayHistoryBytes);
+    // Preserve individual pixels first. Never shorten the requested delay to
+    // fit more frames, and avoid spending a second of 60 Hz history on long delays.
+    const int target = delay <= 850 ? 60 : delay <= 1600 ? 30 : 24;
+    for (int fps : {60, 48, 40, 30, 24}) {
+        if (fps > target) continue;
+        const int slots = historySlots(fps,delay);
+        if (uint64_t(width) * height <= bytes / 4 / slots) return {width,height,slots,fps};
+    }
+    return fitHistory(width,height,historySlots(24,delay),24,bytes,1.);
 }
 }

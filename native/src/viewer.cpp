@@ -3,7 +3,7 @@
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dwmapi.h>
-#include <dxgi1_2.h>
+#include <dxgi1_4.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
@@ -75,6 +75,9 @@ struct Viewer::Impl {
     Time nextCapture = 0, lastTitle = 0, lastArrival = 0, openedAt = 0;
     wstring notice;
     com_ptr<ID3D11Device> d3;
+    com_ptr<IDXGIAdapter3> memoryAdapter;
+    uint64_t allocationLimit = maxOverlayHistoryBytes;
+    uint64_t historyBytes = 0;
     com_ptr<IDXGISwapChain1> swap;
     com_ptr<ID2D1DeviceContext> painter;
     Image screen;
@@ -119,6 +122,8 @@ struct Viewer::Impl {
         painter = nullptr;
         swap = nullptr;
         device = nullptr;
+        memoryAdapter = nullptr;
+        allocationLimit = maxOverlayHistoryBytes;
         d3 = nullptr;
         source = nullptr;
         full = false;
@@ -135,7 +140,8 @@ struct Viewer::Impl {
             return D3D11CreateDevice(nullptr, type, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                      nullptr, 0, D3D11_SDK_VERSION, d3.put(), nullptr, nullptr);
         };
-        if (FAILED(create(D3D_DRIVER_TYPE_HARDWARE))) check_hresult(create(D3D_DRIVER_TYPE_WARP));
+        bool hardware = SUCCEEDED(create(D3D_DRIVER_TYPE_HARDWARE));
+        if (!hardware) check_hresult(create(D3D_DRIVER_TYPE_WARP));
         auto dx = d3.as<IDXGIDevice>();
         com_ptr<::IInspectable> wrapped;
         check_hresult(CreateDirect3D11DeviceFromDXGIDevice(dx.get(), wrapped.put()));
@@ -149,6 +155,7 @@ struct Viewer::Impl {
 
         com_ptr<IDXGIAdapter> adapter;
         check_hresult(dx->GetAdapter(adapter.put()));
+        if (overPlayer && hardware) memoryAdapter = adapter.try_as<IDXGIAdapter3>();
         com_ptr<IDXGIFactory2> factory;
         check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
         DXGI_SWAP_CHAIN_DESC1 desc{};
@@ -234,8 +241,11 @@ struct Viewer::Impl {
         present();
     }
 
-    void present() {
-        if (!screen || (overPlayer && (!current || !IsWindowVisible(window)))) return;
+    bool nativeSize() const {
+        return limits.width == size.Width && limits.height == size.Height;
+    }
+
+    PictureArea drawScaled() {
         painter->SetTarget(screen.get());
         painter->BeginDraw();
         painter->Clear(D2D1::ColorF(0x101621));
@@ -256,16 +266,48 @@ struct Viewer::Impl {
         }
         check_hresult(painter->EndDraw());
         painter->SetTarget(nullptr);
+        return picture;
+    }
+
+    void present() {
+        if (!screen || (overPlayer && (!current || !IsWindowVisible(window)))) return;
+        PictureArea picture;
+        if (overPlayer && nativeSize()) {
+            // Copy the visible client pixels verbatim, including when the
+            // capture includes a title bar or border outside the layer.
+            int x = -overlayImage.left, y = -overlayImage.top;
+            if (x < 0 || y < 0 || x+width > size.Width || y+height > size.Height) return;
+            D2D1_RECT_U crop{UINT(x),UINT(y),UINT(x+width),UINT(y+height)};
+            check_hresult(screen->CopyFromBitmap(nullptr,current.get(),&crop));
+        } else {
+            picture = drawScaled();
+        }
         // Never let a blocked or minimized display stall tray controls.
         auto hr = swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
         if (hr != DXGI_ERROR_WAS_STILL_DRAWING) check_hresult(hr);
         if (hr == S_OK) input.picture = picture;
     }
 
+    uint64_t historyAllowance() const {
+        // Leave most of the process's local DXGI budget for other resources.
+        // WARP and adapters without a usable reading keep the smaller budget.
+        DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+        uint64_t bytes = viewerHistoryBytes;
+        if (memoryAdapter && SUCCEEDED(memoryAdapter->QueryVideoMemoryInfo(
+                0,DXGI_MEMORY_SEGMENT_GROUP_LOCAL,&info)) && info.Budget) {
+            auto remaining = info.Budget - std::min(info.Budget,info.CurrentUsage);
+            bytes = std::max(minOverlayHistoryBytes,remaining / 4);
+        }
+        return std::min(bytes,allocationLimit);
+    }
+
     void configure() {
         clear();
-        historyMs = std::min(maxVideoMs, ((requested + 99) / 100) * 100 + 30);
-        limits = frameBudget(size.Width, size.Height, historyMs);
+        notice = L"Buffering picture...";
+        historyMs = pictureHistoryMs(requested);
+        historyBytes = overPlayer ? historyAllowance() : viewerHistoryBytes;
+        limits = overPlayer ? overlayBudget(size.Width,size.Height,historyMs,historyBytes)
+                            : frameBudget(size.Width,size.Height,historyMs);
     }
 
     Image nextImage() {
@@ -282,8 +324,19 @@ struct Viewer::Impl {
         auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET,
                          D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
         Image image;
-        check_hresult(painter->CreateBitmap(D2D1::SizeU(limits.width, limits.height),
-                                            nullptr, 0, &props, image.put()));
+        auto hr = painter->CreateBitmap(D2D1::SizeU(limits.width, limits.height),
+                                        nullptr, 0, &props, image.put());
+        if (hr == E_OUTOFMEMORY && overPlayer) {
+            // A budget is an estimate. Bound retries to this capture session
+            // and let the real player show through while rebuilding history.
+            uint64_t planned = uint64_t(limits.width)*limits.height*4*limits.slots;
+            if (planned > minOverlayHistoryBytes) {
+                allocationLimit = std::max(minOverlayHistoryBytes,planned/2);
+                configure();
+                return nullptr;
+            }
+        }
+        check_hresult(hr);
         return image;
     }
 
@@ -315,12 +368,21 @@ struct Viewer::Impl {
                          D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
         check_hresult(painter->CreateBitmapFromDxgiSurface(surface.get(), &props, captured.put()));
         auto target = nextImage();
-        painter->SetTarget(target.get());
-        painter->BeginDraw();
-        auto rect = D2D1::RectF(0, 0, float(limits.width), float(limits.height));
-        painter->DrawBitmap(captured.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
-        check_hresult(painter->EndDraw());
-        painter->SetTarget(nullptr);
+        if (!target) return;
+        if (nativeSize()) {
+            // The frame pool may have padding outside ContentSize. Never
+            // sample it or resample the contents on the way into history.
+            D2D1_RECT_U content{0,0,UINT(size.Width),UINT(size.Height)};
+            check_hresult(target->CopyFromBitmap(nullptr,captured.get(),&content));
+        } else {
+            painter->SetTarget(target.get());
+            painter->BeginDraw();
+            auto rect = D2D1::RectF(0, 0, float(limits.width), float(limits.height));
+            auto content = D2D1::RectF(0, 0, float(size.Width), float(size.Height));
+            painter->DrawBitmap(captured.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR, &content);
+            check_hresult(painter->EndDraw());
+            painter->SetTarget(nullptr);
+        }
         frames.push_back({stamp, std::move(target)});
     }
 
@@ -364,6 +426,10 @@ struct Viewer::Impl {
             } else if (stalled) {
                 notice = mozillaSource ? L"Restore the browser and select the video tab." :
                                          L"Waiting for frames. Keep the source visible.";
+            } else if (overPlayer && current) {
+                notice = wstring(nativeSize() ? L"Native " : L"Scaled to ") +
+                    std::to_wstring(limits.width) + L" × " + std::to_wstring(limits.height) +
+                    L"    ·    Up to " + std::to_wstring(limits.fps) + L" fps";
             } else {
                 notice = current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
             }
@@ -474,7 +540,6 @@ struct Viewer::Impl {
             shown = age = 0;
             lastArrival = lastTitle = 0;
             requested = std::clamp(delay, 0, maxVideoMs);
-            configure();
 
             WNDCLASSEXW cls{sizeof cls};
             cls.hInstance = GetModuleHandleW(nullptr);
@@ -496,6 +561,7 @@ struct Viewer::Impl {
             input.pid = sourcePid;
             makeDevices();
             pool = Direct3D11CaptureFramePool::CreateFreeThreaded(device, pixelFormat, 2, size);
+            configure();
             session = pool.CreateCaptureSession(item);
             // Only the live system cursor should be visible above the player.
             if (overPlayer) session.IsCursorCaptureEnabled(false);
@@ -503,7 +569,6 @@ struct Viewer::Impl {
             session.StartCapture();
             if (!SetTimer(window, 1, 10, nullptr)) winrt::throw_last_error();
             if (!overPlayer) ShowWindow(window, SW_SHOWNORMAL);
-            notice = L"Buffering picture...";
             return true;
         } catch (...) {
             notice = L"Capture unavailable. " + errorText(winrt::to_hresult());
@@ -570,26 +635,51 @@ int Viewer::presented() const { return impl->shown; }
 int Viewer::frameAgeMs() const { return impl->age; }
 #ifdef NOUVA_VIEWER_TEST
 HWND Viewer::testHandle() const { return impl->window; }
+uint64_t Viewer::testHistoryBytes() const { return impl->historyBytes; }
+void Viewer::testLimitHistory(uint64_t bytes) {
+    impl->allocationLimit = std::clamp(bytes,minOverlayHistoryBytes,maxOverlayHistoryBytes);
+    impl->configure();
+}
+
+SIZE Viewer::testHistorySize() const {
+    if (!impl->current) return {};
+    auto s = impl->current->GetPixelSize();
+    return {LONG(s.width),LONG(s.height)};
+}
+
+static std::vector<uint32_t> readPixels(ID2D1DeviceContext* painter, ID2D1Bitmap1* image, D2D1_RECT_U src) {
+    UINT w = src.right - src.left, h = src.bottom - src.top;
+    auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                                       D2D1::PixelFormat(swapFormat,D2D1_ALPHA_MODE_IGNORE));
+    Image sample;
+    check_hresult(painter->CreateBitmap({w,h},nullptr,0,&props,sample.put()));
+    check_hresult(sample->CopyFromBitmap(nullptr,image,&src));
+    std::vector<uint32_t> pixels(size_t(w)*h);
+    D2D1_MAPPED_RECT mapped{};
+    check_hresult(sample->Map(D2D1_MAP_OPTIONS_READ,&mapped));
+    for (UINT y = 0; y < h; ++y)
+        memcpy(pixels.data()+size_t(y)*w,mapped.bits+size_t(y)*mapped.pitch,w*4);
+    check_hresult(sample->Unmap());
+    return pixels;
+}
+
+// Inspect the synthetic layer's flip buffer only. The desktop and unrelated
+// windows are never sampled. The test pattern is identical in both buffers.
+std::vector<uint32_t> Viewer::testOutputPatch(RECT rect) const {
+    if (!impl->screen || !impl->current) return {};
+    return readPixels(impl->painter.get(),impl->screen.get(),
+                      {UINT(rect.left),UINT(rect.top),UINT(rect.right),UINT(rect.bottom)});
+}
 
 // The integration test owns the generated source. Read one scanline from
 // the selected frame, after GPU scaling and the presentation deadline.
 double Viewer::testBarFraction() const {
     if (!impl->current) return -1;
     auto size = impl->current->GetPixelSize();
-    auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
-                                       D2D1::PixelFormat(swapFormat,D2D1_ALPHA_MODE_IGNORE));
-    Image sample;
-    check_hresult(impl->painter->CreateBitmap({size.width,1},nullptr,0,&props,sample.put()));
-    D2D1_RECT_U rect{0,size.height/2,size.width,size.height/2+1};
-    check_hresult(sample->CopyFromBitmap(nullptr,impl->current.get(),&rect));
-    D2D1_MAPPED_RECT row{};
-    check_hresult(sample->Map(D2D1_MAP_OPTIONS_READ,&row));
+    auto row = readPixels(impl->painter.get(),impl->current.get(),{0,size.height/2,size.width,size.height/2+1});
     unsigned pixels = 0;
-    for (UINT i = 0; i < size.width; ++i) {
-        auto p = row.bits + i*4;
-        if (p[0] > 140 && p[1] < 110 && p[2] < 90) ++pixels;
-    }
-    check_hresult(sample->Unmap());
+    for (auto p : row)
+        if ((p&255) > 140 && ((p>>8)&255) < 110 && ((p>>16)&255) < 90) ++pixels;
     return double(pixels) / size.width;
 }
 #endif

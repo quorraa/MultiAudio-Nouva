@@ -1,6 +1,6 @@
 # Native development and verification
 
-[Run Nouva](../README.md) · [First steps](first-steps.md) · [Release checks](releases/v1.1.3.md) · [Agent guide](../AGENTS.md)
+[Run Nouva](../README.md) · [First steps](first-steps.md) · [Release checks](releases/v1.1.4.md) · [Agent guide](../AGENTS.md)
 
 ## Build
 
@@ -22,9 +22,9 @@ The [publisher](../scripts/publish-native.ps1) runs the ordinary native suite an
 Use a separate output directory when the normal build is running. The installer contains the app and [offline instructions](../packaging/FirstSteps.html). The portable ZIP contains the executable alone. The publisher writes SHA-256 sums for the packages it built.
 
 ```powershell
-$release = Join-Path $PWD 'dist\native\v1.1.3'
+$release = Join-Path $PWD 'dist\native\v1.1.4'
 .\scripts\publish-native.ps1 -Installer -TestWidget -TestViewer -OutputDirectory $release
-.\scripts\test-native-install.ps1 -Setup "$release\MultiAudioNouva-1.1.3-win-x64-setup.exe" -Portable "$release\MultiAudioNouva-1.1.3-win-x64-portable.zip"
+.\scripts\test-native-install.ps1 -Setup "$release\MultiAudioNouva-1.1.4-win-x64-setup.exe" -Portable "$release\MultiAudioNouva-1.1.4-win-x64-portable.zip"
 ```
 
 The [installer test](../scripts/test-native-install.ps1) runs real packages. Use only trusted local builds on an account with no native registration or matching Start menu group. It extracts and starts the portable app, performs a per-user install in scratch, verifies all three shortcuts and the offline guide, starts the installed app on a unique profile, reinstalls, uninstalls, checks profile retention and cleans up. Sign-in, desktop icons and interactive Finish actions stay off. Pass `-PreviousSetup` with an older native installer to check in-place migration of its original Start link. The script retains logs on failure. Check Welcome, optional tasks and Finish separately in the interactive wizard.
@@ -64,7 +64,7 @@ For each speaker, add its measured arrival to its saved delay. The latest of tho
 
 Frame timestamps use the same performance-counter time base as audio. At each update, present the newest available frame whose timestamp is at or before the requested deadline. Intermediate expired frames are recycled. A size change rebuilds the pool. Closing the source closes the viewer. A minimized or protected source can stop providing useful pictures. See [Microsoft's capture guide](https://learn.microsoft.com/en-us/windows/apps/develop/media-authoring-processing/screen-capture) for capture behavior.
 
-The budget for history bitmap pixels is 128 MiB. The capture pool, swap chain, rendering resources and driver allocations are additional. The history scales the image and reduces target sampling cadence for long delays. The actual rate depends on the source, desktop and GPU. The viewer preserves aspect ratio and uses an SDR BGRA path. Check HDR material on the target system.
+Both modes store SDR BGRA pixels and allocate history bitmaps on demand. The capture pool, swap chain and driver resources are additional. The actual frame rate depends on the source, desktop and GPU. Check HDR material on the target system.
 
 When the source uses `MozillaWindowClass`, Nouva gives its own viewer a two-pixel corner radius. [Firefox 162's Windows occlusion tracker](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_162_0_2_RELEASE/widget/windows/WinWindowOcclusionTracker.cpp#L485-L544) ignores nonrectangular windows. This lets a selected video tab continue drawing behind the viewer without changing browser settings. [SetWindowRgn](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowrgn) takes outer window coordinates, transfers ownership only on success and sends window position messages. Refit on resize and guard against reentry. Other opaque windows, minimizing Firefox or switching tabs can still interrupt video. This behavior depends on the browser version.
 
@@ -76,9 +76,15 @@ The default session mode uses a [layered, mouse-transparent window](https://lear
 
 Match the capture dimensions to [the source frame](../native/src/viewer_input.hpp), intersect with the client area and crop the rendered image by that offset. Keep the layer immediately above the source and below other windows. The source may occupy a monitor with negative screen coordinates. Hide the layer during buffering, incompatible resizes, minimization, stalls or an unavailable source. Drive the layer from the capture timer. Calling Present from its paint handler can cause an endless paint cycle.
 
+For a native overlay, use [CopyFromBitmap](https://learn.microsoft.com/en-us/windows/win32/api/d2d1/nf-d2d1-id2d1bitmap-copyfrombitmap) twice. Copy the exact capture content into the delayed bitmap, then copy the integer client crop into the swap buffer. Neither transfer resamples the image. A windowed capture can include the title bar even though the overlay covers only the client. "Native" describes the captured window size, independent of the player's stream quality.
+
+On configuration, use one quarter of the remaining [local DXGI budget](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_4/ns-dxgi1_4-dxgi_query_video_memory_info), bounded to 32–1,280 MiB of history pixels. Use 128 MiB on WARP or without a reading. An allocation failure can lower the ceiling for this session. [The budget calculation](../native/src/dsp.cpp) tries the original size at successively lower capture rates down to 24 fps before allowing a smaller bitmap. It preserves the delay and reports the stored dimensions and rate ceiling in Picture. For example, 444 ms reserves a 530 ms history window. At 2560 × 1440 and 60 fps that allows up to 37 bitmaps, about 520 MiB. Only occupied or recycled slots consume memory.
+
 Choosing a different mode restarts capture on the same selected window. The tray menu can stop viewing in either mode. Switching and stopping leave the audio engine and saved calibration alone.
 
 ### Separate viewer
+
+The movable copy retains the smaller 128 MiB history budget and 2560 × 1440 texture limits. It can sample at a lower rate and scale down for longer delays.
 
 [PictureArea](../native/src/viewer_input.hpp) supplies the same aspect-fitted rectangle to Direct2D and the mouse handler. Only a successful presentation enables new presses. Map pixel centers from that rectangle into the original capture size, then through matching DWM frame, window or client bounds. Ignore the matte, nonclient borders, stale dimensions and hidden, minimized, cloaked or disabled sources. A resize or buffer reset invalidates the mapping.
 
@@ -112,7 +118,7 @@ $checks = Join-Path ([IO.Path]::GetTempPath()) ("Nouva-check-" + [guid]::NewGuid
 | `-Test` or `-TestsOnly` | [DSP, settings and model suite](../native/tests/tests.cpp). Tests startup, a 90-second simulated two-clock run, rate conversion, drift, jitter, wrapping, starvation, mute, cues, room matching, video history and pointer mapping across scaled textures and margins. Includes import, Unicode, missing IDs and a failed-save fixture. TestsOnly skips the app link. |
 | `-UiChecks <absolute directory>` | [Direct2D/WIC fixtures](../native/tests/surfaces.cpp) at 96, 144 and 192 DPI. Checks action names, unique controls, hit targets, clipping and reachability. Keep the directory only as long as needed for visual inspection. |
 | `-TestWidget` | [Tray integration](../native/tests/widget.cpp) needs an interactive Windows desktop with Explorer. Checks first-run geometry, accessible descriptions and actions, Skip, Back, failed save, retry, replay and second launch. It can select an available speaker in the draft without invoking Test or Play. A separate inaudible fixture uses an unavailable output to test job teardown, fresh activity, edits, tabs, hide/show and graceful quit. Do not combine this with TestsOnly. |
-| `-TestViewer` | [Capture integration](../native/tests/video.cpp) checks moving-bar pixels and ages at 180 and 470 ms, resize, return to zero and closure. Separate viewer tests cover targeted clicks, hover, dragging, cancellation, margins, process identity and keyboard shortcuts. Over player tests use Windows hit testing, popup order, disabled windows, resizing, minimize, restore and switching modes. A synthetic Mozilla window checks both modes and cloaked full-screen geometry. No browser is opened. The scanline readback is test-only. |
+| `-TestViewer` | [Capture integration](../native/tests/video.cpp) checks moving-bar pixels, 180 and 470 ms delays, resize, return to zero and closure. The detached window tests cover targeted clicks, hover, dragging, cancellation, margins, process identity and keyboard shortcuts. Over player tests cover Windows hit testing, stacking, disabled windows, minimize, restore and switching modes. A synthetic Mozilla window exercises 1440p and 4K, a 444 ms delay, the full 3,000 ms range at 1440p, tight memory limits and a title-bar crop. Test-only readback checks the rendered one-pixel pattern and the reported dimensions. No browser is opened. |
 | `-TestVirtual` | Requires active "CABLE Input (VB-Audio Virtual Cable)". Checks silent loopback on an idle endpoint, then muted rendering, a missing preferred reference, live add/remove, delay, clicks, profile switch, resume handler and stop. Loopback is skipped if an active session already uses the cable. The muted output test still runs. No fallback to the default output. |
 | `-SoakSeconds N` | With TestVirtual, samples the muted Live route for up to 3,600 seconds. Reports queue minimum, mean, maximum, gaps, retries and unavailable samples. A gap, retry, unavailable reading or queue of 80 ms or more fails this check. |
 | `-SpeakerLoadProfile <path>` | [Hardware load check](../native/tests/speaker-load.cpp) using the specified native profile. Requires an active VB-CABLE recording source and at least two selected active playback endpoints. It mutes the extra streams, clears the room microphone in memory and leaves the profile and running mixer alone. |

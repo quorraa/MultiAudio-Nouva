@@ -73,6 +73,8 @@ For **YouTube in Firefox on one screen**, use **Over player**, the default in 1.
 4. Open **Picture** from the tray to adjust timing. If the picture leads the sound, increase the delay. If it lags, decrease the delay. Follow mode saves that adjustment as a trim. **Fixed delay** holds an absolute 0 to 3,000 ms.
 5. Right-click Nouva's tray icon and choose **Stop viewer** to remove the delay while keeping sound running.
 
+**In the [1.1.4 test build](docs/releases/v1.1.4.md)**, the line below **Over player** tells you what Nouva buffered. **Native 2560 × 1440** means each captured pixel is shown at its original size. The dimensions describe the player window. YouTube still chooses the video stream quality. If graphics memory is tight, Nouva tries a lower capture rate first. **Scaled to** shows the smaller stored size if necessary. The picture delay stays in effect.
+
 **For a second display**, choose **Separate viewer**. You can switch modes during viewing. Move the copy to the other screen and use the original player for its controls. In the copy, **Left** and **Right** adjust delay by 10 ms. Hold **Ctrl** for 1 ms. **F11** toggles full screen. **Esc** leaves full screen or closes the copy. **Shift + right-click** reopens Picture.
 
 The estimate uses the longest audible route's current queue and either its room measurement or reported device latency. It cannot see every delay inside a TV, Bluetooth speaker or display. A 1 ms control step is finer than most display frame intervals. Keep the source open and restored. Protected content may appear black. The viewer copies picture only and does not record or transmit frames.

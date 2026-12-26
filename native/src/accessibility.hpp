@@ -135,7 +135,9 @@ public:
             try { return string(out,ui->setup.instructions(ui->snapshot.devices).c_str()); }
             catch (...) { return winrt::to_hresult(); }
         }
-        if (auto c = item(v)) return string(out,c->slider() ? L"Use arrows to adjust or Enter for an exact value." : nullptr);
+        if (child && child->key.action == Action::ViewerMode && child->pressed && !ui->videoStatus.empty())
+            return string(out,ui->videoStatus.c_str());
+        if (child) return string(out,child->slider() ? L"Use arrows to adjust or Enter for an exact value." : nullptr);
         return string(out,!ui->saveError.empty() ? ui->saveError.c_str() :
                           !ui->notice.empty() ? ui->notice.c_str() : L"Press F1 for keyboard shortcuts.");
     }

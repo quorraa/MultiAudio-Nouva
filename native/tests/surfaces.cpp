@@ -1,4 +1,5 @@
 #include "surface.hpp"
+#include "accessibility.hpp"
 #include <iostream>
 #include <set>
 #include <stdexcept>
@@ -175,12 +176,29 @@ int wmain(int argc, wchar_t** argv) {
         if (!pictureControl({Action::ViewerMode,0}).pressed || pictureControl({Action::ViewerMode,1}).pressed)
             throw std::runtime_error("The player overlay should be selected by default");
         u.videoOpen = true;
-        u.videoStatus = L"Viewing at 217 ms";
+        auto checkPictureStatus = [&] {
+            winrt::com_ptr<Accessible> tree;
+            tree.attach(new Accessible(nullptr,u,{}));
+            VARIANT item{};
+            item.vt = VT_I4;
+            item.lVal = long(&pictureControl({Action::ViewerMode,0}) - u.controls.data()) + 1;
+            BSTR description{};
+            winrt::check_hresult(tree->get_accDescription(item,&description));
+            bool matches = description && u.videoStatus == description;
+            SysFreeString(description);
+            if (!matches) throw std::runtime_error("Screen reader is missing the picture resolution");
+        };
+        u.videoStatus = L"Native 2560 × 1440    ·    Up to 60 fps";
         render(L"picture-active.png");
+        checkPictureStatus();
         if (u.control({Action::Fullscreen}) || !u.control({Action::StopView}) ||
             pictureControl({Action::ShowView}).name != L"Show player")
             throw std::runtime_error("The player owns full screen in overlay mode");
+        u.videoStatus = L"Scaled to 1856 × 1044    ·    Up to 24 fps";
+        render(L"picture-scaled.png",144);
+        checkPictureStatus();
         u.overPlayer = false;
+        u.videoStatus = L"Viewing at 217 ms";
         render(L"picture-separate.png");
         if (!pictureControl({Action::ViewerMode,1}).pressed || !u.control({Action::Fullscreen}) ||
             pictureControl({Action::ShowView}).name != L"Show viewer")

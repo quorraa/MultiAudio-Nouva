@@ -283,6 +283,8 @@ Picture emphasizes the applied delay. In "Follow speakers", the line below the f
 
 Default to "Over player". The player owns the live cursor, hover, clicks, dragging, keyboard and full screen. Show "Show player" and "Stop viewer" in Picture. Offer "Stop viewer" from the tray while either mode is active.
 
+While the layer is visible, use the single status line below the mode buttons for the stored dimensions and capture rate ceiling. Label an exact copy "Native" and any reduced image "Scaled to". Keep the applied delay above the fader and leave the picture free of status badges.
+
 "Separate viewer" adds a resizable window and a full-screen button. Left and Right change the delay by 10 ms, Ctrl reduces the step to 1 ms and F11 toggles full screen. Shift + right-click reopens Picture. Keep the matte inactive. For browser controls that depend on genuine pointer movement, direct the listener to "Over player".
 
 ### Activity and feedback

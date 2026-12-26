@@ -448,11 +448,39 @@ static void testVideo() {
         auto b = frameBudget(3840, 2160, d);
         CHECK(int64_t(b.width) * b.height * b.slots * 4 <= 128ll * 1024 * 1024);
         CHECK((b.slots - 1) * 1000 / b.fps >= d);
+        for (auto [w,h] : {std::pair{2560,1440}, {3840,2160}, {7680,4320}, {2560,1080},
+                           {901,1601}, {16384,1}, {1,16384}}) {
+            for (uint64_t bytes : {32ull << 20, 128ull << 20, 512ull << 20, 4096ull << 20}) {
+                auto v = overlayBudget(w,h,d,bytes);
+                CHECK(v.width > 0 && v.width <= w && v.height > 0 && v.height <= h);
+                CHECK(uint64_t(v.width)*v.height*v.slots*4 <= std::min(bytes,maxOverlayHistoryBytes));
+                CHECK(v.fps >= 24 && v.fps <= 60 && (v.slots-3)*1000 >= (d+35)*v.fps);
+                if (v.width != w || v.height != h) {
+                    CHECK(v.fps == 24);
+                    CHECK(uint64_t(w)*h*v.slots*4 > std::min(bytes,maxOverlayHistoryBytes));
+                }
+            }
+        }
     }
+    // A 444 ms request reserves 530 ms, including headroom for automatic trim.
+    CHECK(pictureHistoryMs(444) == 530 && pictureHistoryMs(maxVideoMs) == maxVideoMs);
+    auto native = overlayBudget(2560,1440,530,maxOverlayHistoryBytes);
+    CHECK(native.width == 2560 && native.height == 1440 && native.fps == 60);
+    auto exact = uint64_t(native.width)*native.height*4*native.slots;
+    CHECK(overlayBudget(2560,1440,530,exact).fps == 60);
+    auto slower = overlayBudget(2560,1440,530,exact-1);
+    CHECK(slower.width == 2560 && slower.height == 1440 && slower.fps < 60);
+    auto uhd = overlayBudget(3840,2160,530,maxOverlayHistoryBytes);
+    CHECK(uhd.width == 3840 && uhd.height == 2160 && uhd.fps == 60);
+    auto longest = overlayBudget(2560,1440,maxVideoMs,maxOverlayHistoryBytes);
+    CHECK(longest.width == 2560 && longest.height == 1440);
+    CHECK(!overlayBudget(2560,1440,530,0).slots);
+    auto invalid = overlayBudget(-1,0,-1,viewerHistoryBytes);
+    CHECK(invalid.width == 1 && invalid.height == 1 && invalid.fps == 60);
     struct Frame { Time at; };
     std::vector<Frame> frames{{100}, {200}, {350}};
     CHECK(lastDue(frames, 50) == 0 && lastDue(frames, 200) == 2 && lastDue(frames, 900) == 3);
-    std::cout << "PASS Video estimate, trim, deadline selection and bounded 4K frame history\n";
+    std::cout << "PASS Picture timing, native 1440p/4K overlays, rate fallback and bounded history through 8K\n";
 }
 
 static void testGuide() {

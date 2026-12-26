@@ -337,7 +337,15 @@ Match matchProbe(std::span<const float> data, int hz, int maxSearchMs = probeSea
 Match pairedArrival(Match rising, Match falling);
 
 struct FrameBudget { int width, height, slots, fps; };
+inline constexpr uint64_t viewerHistoryBytes = 128ull << 20;
+inline constexpr uint64_t minOverlayHistoryBytes = 32ull << 20;
+inline constexpr uint64_t maxOverlayHistoryBytes = 1280ull << 20;
+inline int pictureHistoryMs(int delay) {
+    // Leave room for small changes in the automatic estimate without rebuffering.
+    return std::min(maxVideoMs, ((std::clamp(delay,0,maxVideoMs) + 99) / 100) * 100 + 30);
+}
 FrameBudget frameBudget(int width, int height, int delay);
+FrameBudget overlayBudget(int width, int height, int delay, uint64_t bytes);
 
 template<class Queue>
 size_t lastDue(const Queue& frames, Time deadline) {

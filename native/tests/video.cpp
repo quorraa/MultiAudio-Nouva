@@ -7,6 +7,19 @@
 #include <thread>
 using namespace nouva;
 
+// One-pixel lines, a checkerboard and an asymmetric marker reveal filtering
+// or a misplaced client crop that a large solid bar would miss.
+constexpr int side = 64;
+constexpr RECT patch{63,31,63+side,31+side};
+constexpr auto pattern = [] {
+    std::array<uint32_t,side*side> pixels{};
+    for (int y = 0; y < side; ++y) for (int x = 0; x < side; ++x) {
+        const bool white = y < 32 ? (x < 32 ? x%2 : y%2) : (x+y)%2;
+        pixels[y*side+x] = (white != (x == 23 && y < 17)) ? 0xffffff : 0;
+    }
+    return pixels;
+}();
+
 // Mozilla's Windows occlusion check ignores nonrectangular windows. The
 // viewer must still span every edge and accept input across the picture.
 bool viewerShape(HWND window, bool mozilla) {
@@ -42,6 +55,9 @@ LRESULT CALLBACK testWindow(HWND h, UINT message, WPARAM w, LPARAM l) {
         HBRUSH blue = CreateSolidBrush(RGB(18,40,210));
         FillRect(dc, &bar, blue);
         DeleteObject(blue);
+        BITMAPINFO bitmap{};
+        bitmap.bmiHeader = {sizeof(BITMAPINFOHEADER),side,-side,1,32,BI_RGB};
+        SetDIBitsToDevice(dc,patch.left,patch.top,side,side,0,0,0,side,pattern.data(),&bitmap,DIB_RGB_COLORS);
         EndPaint(h, &paint);
         return 0;
     }
@@ -219,6 +235,83 @@ bool checkOverPlayer(Viewer& viewer, HWND source, auto& pump) {
     return true;
 }
 
+bool checkDetail(Viewer& viewer, HWND source, auto& pump) {
+    // Keep the large sources behind other windows and mostly off the desktop.
+    auto resize = [&](int w, int h) {
+        RECT bounds{};
+        return SetWindowPos(source,HWND_BOTTOM,GetSystemMetrics(SM_CXSCREEN)-200,GetSystemMetrics(SM_CYSCREEN)-160,
+                            w,h,SWP_NOACTIVATE | SWP_FRAMECHANGED) && GetWindowRect(source,&bounds) &&
+               bounds.right-bounds.left == w && bounds.bottom-bounds.top == h;
+    };
+    auto verify = [&](int delay = 444, bool framed = false) {
+        int before = viewer.presented();
+        pump(delay+900);
+        auto layer = viewer.testHandle();
+        RECT client{}, area{}, sourceFrame{};
+        POINT origin{};
+        if (!layer || !IsWindowVisible(layer) || !GetWindowRect(layer,&area) ||
+            !GetClientRect(source,&client) || !ClientToScreen(source,&origin) ||
+            !GetWindowRect(source,&sourceFrame)) {
+            std::wcerr << L"Overlay unavailable: " << viewer.status() << L'\n';
+            return false;
+        }
+        OffsetRect(&client,origin.x,origin.y);
+        if (!EqualRect(&client,&area) || (framed && area.top <= sourceFrame.top) ||
+            viewer.presented() <= before+2 || viewer.frameAgeMs() < delay || viewer.frameAgeMs() > delay+160) {
+            std::cerr << "Client " << client.left << "," << client.top << " to " << client.right << "," << client.bottom
+                      << " overlay " << area.left << "," << area.top << " to " << area.right << "," << area.bottom
+                      << " frames " << viewer.presented()-before << " age " << viewer.frameAgeMs() << '\n';
+            return false;
+        }
+        auto s = viewer.testHistorySize();
+        auto pixels = viewer.testOutputPatch(patch);
+        if (pixels.size() != pattern.size()) return false;
+        size_t matches = 0;
+        unsigned brightness = 0;
+        for (size_t i = 0; i < pixels.size(); ++i) {
+            matches += (pixels[i]&0xffffff) == pattern[i];
+            brightness += pixels[i]&255;
+        }
+        auto status = viewer.status();
+        std::cout << "History " << s.cx << 'x' << s.cy << ", age " << viewer.frameAgeMs()
+                  << " ms, matching output pixels " << matches << "/" << pattern.size() << '\n';
+        if (status.find(std::to_wstring(s.cx) + L" × " + std::to_wstring(s.cy)) == wstring::npos) return false;
+        if (!framed) {
+            int w = area.right-area.left, h = area.bottom-area.top;
+            // A small GPU can legitimately need a reduced texture. The budget
+            // and the reported mode must agree with the actual history image.
+            auto plan = overlayBudget(w,h,pictureHistoryMs(delay),viewer.testHistoryBytes());
+            if (s.cx != plan.width || s.cy != plan.height ||
+                !status.ends_with(std::to_wstring(plan.fps) + L" fps")) return false;
+            if (s.cx < w || s.cy < h) {
+                // Check the visible pattern, not the bar on the off-desktop
+                // middle scanline. GDI can clip that portion of the source.
+                auto average = brightness / pixels.size();
+                return status.starts_with(L"Scaled to ") && matches < pixels.size() && average > 85 && average < 170;
+            }
+        }
+        return status.starts_with(L"Native ") && matches == pixels.size();
+    };
+    if (!resize(2560,1440)) return false;
+    viewer.setDelay(444);
+    if (!verify()) return false;
+    viewer.setDelay(maxVideoMs);
+    if (!verify(maxVideoMs)) return false;
+    viewer.setDelay(444);
+    viewer.testLimitHistory(256ull << 20);
+    if (!verify()) return false;
+    viewer.testLimitHistory(64ull << 20);
+    if (!verify() || !viewer.status().starts_with(L"Scaled to ")) return false;
+    viewer.testLimitHistory(maxOverlayHistoryBytes);
+    if (!resize(3840,2160) || !verify()) return false;
+    // Windowed playback includes a title bar in the capture. The client
+    // patch must land on exactly the same output pixels after cropping.
+    SetWindowLongPtrW(source,GWL_STYLE,WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    if (!resize(657,381) || !verify(444,true)) return false;
+    std::cout << "PASS Overlay pixel detail, bounded fallback, recovery and client crop\n";
+    return true;
+}
+
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::thread([] {
@@ -327,6 +420,7 @@ int main() {
     pump(650);
     auto layer = viewer.testHandle();
     if (!IsWindowVisible(layer)) return 32;
+    if (!checkDetail(viewer,source,pump)) return 34;
     DestroyWindow(source);
     source = nullptr;
     pump(250);
