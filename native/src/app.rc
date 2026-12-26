@@ -2,8 +2,8 @@
 1 RT_MANIFEST "app.manifest"
 1 ICON "nouva.ico"
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,1,1,0
+PRODUCTVERSION 1,1,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -13,10 +13,10 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Quorraa"
             VALUE "FileDescription", "MultiAudio Nouva"
-            VALUE "FileVersion", "1.1.0"
+            VALUE "FileVersion", "1.1.1"
             VALUE "OriginalFilename", "MultiAudioNouva.exe"
             VALUE "ProductName", "MultiAudio Nouva"
-            VALUE "ProductVersion", "1.1.0"
+            VALUE "ProductVersion", "1.1.1"
         END
     END
     BLOCK "VarFileInfo"

@@ -23,6 +23,7 @@ public:
     int presented() const;
     int frameAgeMs() const;
 #ifdef NOUVA_VIEWER_TEST
+    HWND testHandle() const;
     double testBarFraction() const;
 #endif
     std::function<void(int)> adjust;

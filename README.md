@@ -70,6 +70,8 @@ Room-check audio is processed in memory. No microphone recording is saved by the
 
 The estimate uses the longest audible route's current queue and either its room measurement or reported device latency. It cannot see every delay inside a TV, Bluetooth speaker or display. A 1 ms control step is finer than most display frame intervals. Keep the source open and restored. Protected content may appear black. The viewer copies picture only and does not record or transmit frames.
 
+**Firefox on one screen.** In Nouva 1.1.1, keep the video tab selected and let the delayed viewer cover Firefox. F11 works on the same screen. If the picture stops, bring Firefox forward, then switch straight back to the viewer. Another opaque window between them can still cause Firefox to pause. On older builds, leave a strip of Firefox visible beside the viewer. No browser preference change is needed.
+
 ## Keys and command line
 
 | In the widget | Action |

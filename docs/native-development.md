@@ -1,6 +1,6 @@
 # Native development and verification
 
-[Run Nouva](../README.md) · [First steps](first-steps.md) · [Release checks](releases/v1.1.0.md) · [Agent guide](../AGENTS.md)
+[Run Nouva](../README.md) · [First steps](first-steps.md) · [Release checks](releases/v1.1.1.md) · [Agent guide](../AGENTS.md)
 
 ## Build
 
@@ -22,9 +22,9 @@ The [publisher](../scripts/publish-native.ps1) runs the ordinary native suite an
 Use a separate output directory when the normal build is running. The installer contains the app and [offline instructions](../packaging/FirstSteps.html). The portable ZIP contains the executable alone. The publisher writes SHA-256 sums for the packages it built.
 
 ```powershell
-$release = Join-Path $PWD 'dist\native\v1.1.0'
+$release = Join-Path $PWD 'dist\native\v1.1.1'
 .\scripts\publish-native.ps1 -Installer -TestWidget -TestViewer -OutputDirectory $release
-.\scripts\test-native-install.ps1 -Setup "$release\MultiAudioNouva-1.1.0-win-x64-setup.exe" -Portable "$release\MultiAudioNouva-1.1.0-win-x64-portable.zip"
+.\scripts\test-native-install.ps1 -Setup "$release\MultiAudioNouva-1.1.1-win-x64-setup.exe" -Portable "$release\MultiAudioNouva-1.1.1-win-x64-portable.zip"
 ```
 
 The [installer test](../scripts/test-native-install.ps1) runs real packages. Use only trusted local builds on an account with no native registration or matching Start menu group. It extracts and starts the portable app, performs a per-user install in scratch, verifies all three shortcuts and the offline guide, starts the installed app on a unique profile, reinstalls, uninstalls, checks profile retention and cleans up. Sign-in, desktop icons and interactive Finish actions stay off. Pass `-PreviousSetup` with an older native installer to check in-place migration of its original Start link. The script retains logs on failure. Check Welcome, optional tasks and Finish separately in the interactive wizard.
@@ -66,6 +66,10 @@ Frame timestamps use the same performance-counter time base as audio. At each up
 
 The budget for history bitmap pixels is 128 MiB. The capture pool, swap chain, rendering resources and driver allocations are additional. The history scales the image and reduces target sampling cadence for long delays. The actual rate depends on the source, desktop and GPU. The viewer preserves aspect ratio and uses an SDR BGRA path. Check HDR material on the target system.
 
+When the source uses `MozillaWindowClass`, Nouva gives its own viewer a two-pixel corner radius. [Firefox 162's Windows occlusion tracker](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_162_0_2_RELEASE/widget/windows/WinWindowOcclusionTracker.cpp#L485-L544) ignores nonrectangular windows. This lets a selected video tab continue drawing behind the viewer. The source stays untouched. [SetWindowRgn](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowrgn) takes outer window coordinates, transfers ownership only on success and sends window position messages. Refit on resize and guard against reentry. Other opaque windows, minimizing Firefox or switching tabs can still interrupt video. This behavior depends on the browser version.
+
+For a manual Firefox check, use a silent moving test clip in a disposable profile. Verify motion with Firefox partially visible, completely covered by the viewer, resized, in F11, then restored. Observe changes in the delayed picture as well as frame timing. Fresh timestamps alone can describe repeated pixels. Use a synthetic source for automated tests and never inspect other tabs.
+
 In Follow mode, take the largest queue plus residual arrival among audible, playing routes. Prefer a live room estimate, then a saved measurement, then the Windows stream latency. The widget smooths small changes during viewing and adds the signed trim. In Fixed mode the absolute value wins. Both clamp to 0–3,000 ms. A negative trim reduces delay. Nothing can display a frame before the original application produces it.
 
 ## Widget interaction
@@ -94,7 +98,7 @@ $checks = Join-Path ([IO.Path]::GetTempPath()) ("Nouva-check-" + [guid]::NewGuid
 | `-Test` or `-TestsOnly` | [DSP, settings and model suite](../native/tests/tests.cpp). Tests startup, a 90-second simulated two-clock run, rate conversion, drift, jitter, wrapping, starvation, mute, cues, room matching and video history. Includes import, Unicode, missing IDs and a failed-save fixture. TestsOnly skips the app link. |
 | `-UiChecks <absolute directory>` | [Direct2D/WIC fixtures](../native/tests/surfaces.cpp) at 96, 144 and 192 DPI. Checks action names, unique controls, hit targets, clipping and reachability. Keep the directory only as long as needed for visual inspection. |
 | `-TestWidget` | [Tray integration](../native/tests/widget.cpp) needs an interactive Windows desktop with Explorer. Checks first-run geometry, accessible descriptions and actions, Skip, Back, failed save, retry, replay and second launch. It can select an available speaker in the draft without invoking Test or Play. A separate inaudible fixture uses an unavailable output to test job teardown, fresh activity, edits, tabs, hide/show and graceful quit. Do not combine this with TestsOnly. |
-| `-TestViewer` | [Capture integration](../native/tests/video.cpp) opens a short-lived synthetic moving-bar window and viewer. Checks selected-frame pixels and ages at 180 and 470 ms, source resize, return to zero and closure. The scanline readback is compiled only into this test. |
+| `-TestViewer` | [Capture integration](../native/tests/video.cpp) checks moving-bar pixels and ages at 180 and 470 ms, source resize, return to zero and closure. A synthetic Mozilla window checks the viewer region after resize, F11, restore and switching back to a normal source. Full-screen geometry is checked while cloaked. No browser is opened. The scanline readback is test-only. |
 | `-TestVirtual` | Requires active "CABLE Input (VB-Audio Virtual Cable)". Checks silent loopback on an idle endpoint, then muted rendering, a missing preferred reference, live add/remove, delay, clicks, profile switch, resume handler and stop. Loopback is skipped if an active session already uses the cable. The muted output test still runs. No fallback to the default output. |
 | `-SoakSeconds N` | With TestVirtual, samples the muted Live route for up to 3,600 seconds. Reports queue minimum, mean, maximum, gaps, retries and unavailable samples. A gap, retry, unavailable reading or queue of 80 ms or more fails this check. |
 | `-SpeakerLoadProfile <path>` | [Hardware load check](../native/tests/speaker-load.cpp) using the specified native profile. Requires an active VB-CABLE recording source and at least two selected active playback endpoints. It mutes the extra streams, clears the room microphone in memory and leaves the profile and running mixer alone. |

@@ -88,7 +88,13 @@ try {
         if ([version]$priorVersion -ge [version](Get-Item -LiteralPath $single).VersionInfo.ProductVersion) {
             throw 'Expected a previous native version.'
         }
-        if (-not (Test-Path -LiteralPath $oldLink)) { throw 'Previous shortcut missing.' }
+        if ([version]$priorVersion -lt [version]'1.1.0') {
+            if (-not (Test-Path -LiteralPath $oldLink)) { throw 'Previous shortcut missing.' }
+        } else {
+            if (-not (Test-Path -LiteralPath "$links\MultiAudio Nouva.lnk")) { throw 'Previous Start menu group missing.' }
+            Test-NouvaLaunch $exe $config
+            $priorSettings = (Get-FileHash -LiteralPath $config).Hash
+        }
     }
     foreach ($pass in 'install','upgrade') {
         Invoke-NouvaInstaller $setupFile "$argsForSetup /LOG=""$folder\$pass.log"""
@@ -108,7 +114,9 @@ try {
         if ($pass -eq 'install') {
             if ($PreviousSetup) {
                 if (Test-Path -LiteralPath $oldLink) { throw 'Previous Start menu shortcut was not migrated.' }
-                Write-Host "PASS In-place update from $priorVersion and retirement of previous shortcut"
+                if ([version]$priorVersion -ge [version]'1.1.0' -and
+                    (Get-FileHash -LiteralPath $config).Hash -ne $priorSettings) { throw 'Update modified the previous profile.' }
+                Write-Host "PASS In-place update from $priorVersion and Start menu migration"
             }
             Test-NouvaLaunch $exe $config
             $saved = (Get-FileHash -LiteralPath $config).Hash

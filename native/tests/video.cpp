@@ -1,8 +1,31 @@
 #include "viewer.hpp"
+#include <dwmapi.h>
 #include <winrt/base.h>
 #include <iostream>
 #include <thread>
 using namespace nouva;
+
+// Mozilla's Windows occlusion check ignores nonrectangular windows. The
+// viewer must still span every edge and accept input across the picture.
+bool viewerShape(HWND window, bool mozilla) {
+    RECT r{}, bounds{};
+    if (!GetWindowRect(window, &r)) return false;
+    auto region = CreateRectRgn(0, 0, 0, 0);
+    if (!region) return false;
+    auto kind = GetWindowRgn(window, region);
+    int width = r.right-r.left, height = r.bottom-r.top;
+    RECT expected{0,0,width,height};
+    bool fits = GetRgnBox(region,&bounds) == COMPLEXREGION && EqualRect(&expected,&bounds) &&
+                PtInRegion(region,0,height/2) && PtInRegion(region,width-1,height/2) &&
+                PtInRegion(region,width/2,0) && PtInRegion(region,width/2,height-1) &&
+                PtInRegion(region,width/2,height/2);
+    DeleteObject(region);
+    if (mozilla ? kind == COMPLEXREGION && fits : kind != COMPLEXREGION) return true;
+    std::cerr << "Unexpected viewer region type " << kind << ", bounds " << bounds.left << ","
+              << bounds.top << " to " << bounds.right << "x" << bounds.bottom
+              << " for " << width << "x" << height << '\n';
+    return false;
+}
 
 LRESULT CALLBACK testWindow(HWND h, UINT message, WPARAM w, LPARAM l) {
     if (message == WM_ERASEBKGND) return 1;
@@ -24,8 +47,9 @@ LRESULT CALLBACK testWindow(HWND h, UINT message, WPARAM w, LPARAM l) {
 }
 
 int main() {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::thread([] {
-        Sleep(14000);
+        Sleep(20000);
         std::cerr << "Timed out waiting for Windows Graphics Capture.\n";
         ExitProcess(10);
     }).detach();
@@ -35,9 +59,12 @@ int main() {
     cls.lpfnWndProc = testWindow;
     cls.hInstance = GetModuleHandleW(nullptr);
     RegisterClassW(&cls);
-    HWND source = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.lpszClassName,
-        L"Nouva capture check", WS_POPUP | WS_VISIBLE, 30, 40, 480, 240,
-        nullptr, nullptr, cls.hInstance, nullptr);
+    auto makeSource = [&] {
+        return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.lpszClassName,
+            L"Nouva capture check", WS_POPUP | WS_VISIBLE, 30, 40, 480, 240,
+            nullptr, nullptr, cls.hInstance, nullptr);
+    };
+    HWND source = makeSource();
     if (!source) return 1;
     Viewer viewer;
     auto pump = [&](int duration) {
@@ -56,14 +83,15 @@ int main() {
         std::wcerr << viewer.status() << L'\n';
         return 2;
     }
+    if (!viewerShape(viewer.testHandle(),false)) return 11;
     pump(1300);
     auto first = viewer.presented();
     std::wcerr << L"Viewer: " << viewer.status() << L", frames " << first << L", age "
                << viewer.frameAgeMs() << L" ms\n";
     if (first < 4 || viewer.frameAgeMs() < 180 || viewer.frameAgeMs() > 330) return 3;
-    auto small = viewer.testBarFraction();
-    if (std::abs(small - 60./480) > .018) {
-        std::cerr << "Unexpected content in first delayed frame: " << small << '\n'; return 6;
+    auto firstBar = viewer.testBarFraction();
+    if (std::abs(firstBar - 60./480) > .018) {
+        std::cerr << "Unexpected content in first delayed frame: " << firstBar << '\n'; return 6;
     }
     viewer.setDelay(470);
     SetWindowPos(source, nullptr, 0, 0, 600, 340, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -85,5 +113,36 @@ int main() {
     pump(400);
     if (viewer.open()) return 5;
     std::cout << "PASS Windows Graphics Capture, synthetic bar pixels, 180/470/0 ms, resize and source close\n";
+
+    // This is a local synthetic window class. The test never opens or captures a real browser.
+    cls.lpszClassName = L"MozillaWindowClass";
+    if (!RegisterClassW(&cls)) return 12;
+    source = makeSource();
+    if (!source || !viewer.start(source,180)) return 13;
+    HWND pane = viewer.testHandle();
+    if (!viewerShape(pane,true)) return 14;
+    SetWindowPos(pane,HWND_TOP,12,12,725,461,SWP_NOACTIVATE);
+    if (!viewerShape(pane,true)) return 15;
+    pump(900);
+    if (viewer.presented() < 4 || std::abs(viewer.testBarFraction()-60./480) > .018) return 16;
+    // Check actual monitor geometry without flashing a full-screen window on the desktop.
+    BOOL cloak = TRUE;
+    if (FAILED(DwmSetWindowAttribute(pane,DWMWA_CLOAK,&cloak,sizeof cloak))) return 17;
+    ShowWindow(pane,SW_MAXIMIZE);
+    if (!IsZoomed(pane) || !viewerShape(pane,true)) return 21;
+    ShowWindow(pane,SW_RESTORE);
+    if (IsZoomed(pane) || !viewerShape(pane,true)) return 22;
+    viewer.fullscreen();
+    if (!(GetWindowLongPtrW(pane,GWL_STYLE) & WS_POPUP) || !viewerShape(pane,true)) return 18;
+    viewer.fullscreen();
+    if ((GetWindowLongPtrW(pane,GWL_STYLE) & WS_POPUP) || !viewerShape(pane,true)) return 19;
+    viewer.stop();
+    DestroyWindow(source);
+    cls.lpszClassName = L"Nouva.SyntheticSource";
+    source = makeSource();
+    if (!source || !viewer.start(source,0) || !viewerShape(viewer.testHandle(),false)) return 20;
+    viewer.stop();
+    DestroyWindow(source);
+    std::cout << "PASS Mozilla viewer shape, resize, maximize, F11, restore and switch back to ordinary source\n";
     return 0;
 }

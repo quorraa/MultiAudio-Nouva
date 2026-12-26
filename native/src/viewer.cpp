@@ -35,6 +35,11 @@ struct Choice {
     wstring text;
 };
 
+bool isMozillaWindow(HWND hwnd) {
+    wchar_t name[64]{};
+    return GetClassNameW(hwnd, name, int(std::size(name))) && wcscmp(name, L"MozillaWindowClass") == 0;
+}
+
 BOOL CALLBACK collectWindow(HWND hwnd, LPARAM user) {
     DWORD pid{};
     GetWindowThreadProcessId(hwnd, &pid);
@@ -59,6 +64,7 @@ struct Viewer::Impl {
     HWND window{}, source{};
     DWORD sourcePid{};
     bool full = false, closing = false;
+    bool mozillaSource = false, settingRegion = false;
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     int requested = 0, shown = 0, age = 0, historyMs = -1;
     int width = 0, height = 0;
@@ -109,6 +115,7 @@ struct Viewer::Impl {
         d3 = nullptr;
         source = nullptr;
         full = false;
+        mozillaSource = false;
         if (window) DestroyWindow(std::exchange(window, nullptr));
         closing = false;
     }
@@ -147,8 +154,26 @@ struct Viewer::Impl {
         resize();
     }
 
+    void fitViewerCorners() noexcept {
+        // Firefox suspends painting behind a fully opaque rectangle. Its
+        // WinWindowOcclusionTracker skips nonrectangular windows. Round just
+        // the viewer's outermost pixels, keeping normal input and task switching.
+        if (!mozillaSource) return;
+        RECT r{};
+        if (!GetWindowRect(window, &r)) return;
+        // Match the entire outer window, including the last row and column.
+        auto region = CreateRoundRectRgn(0, 0, r.right-r.left+1, r.bottom-r.top+1, 4, 4);
+        // Updating the region can synchronously send another size message.
+        settingRegion = true;
+        if (!region || !SetWindowRgn(window, region, TRUE)) {
+            if (region) DeleteObject(region); // Windows takes ownership only on success.
+            SetWindowRgn(window, nullptr, TRUE); // Never leave a stale, smaller clipping region.
+        }
+        settingRegion = false;
+    }
+
     void resize() {
-        if (!swap || !window || IsIconic(window)) return;
+        if (!swap || !window || settingRegion || IsIconic(window)) return;
         RECT rect{};
         GetClientRect(window, &rect);
         width = std::max(1, int(rect.right));
@@ -161,6 +186,7 @@ struct Viewer::Impl {
         auto props = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
             D2D1::PixelFormat(swapFormat, D2D1_ALPHA_MODE_IGNORE));
         check_hresult(painter->CreateBitmapFromDxgiSurface(buffer.get(), &props, screen.put()));
+        fitViewerCorners();
         present();
     }
 
@@ -272,8 +298,12 @@ struct Viewer::Impl {
         }
         if (now - lastTitle > 300 * ms) {
             bool stalled = IsIconic(source) || (now - std::max(openedAt, lastArrival) > 3 * sec);
-            notice = stalled ? L"Waiting for frames. Keep the source visible." :
-                     current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
+            if (stalled) {
+                notice = mozillaSource ? L"Restore the browser and select the video tab." :
+                                         L"Waiting for frames. Keep the source visible.";
+            } else {
+                notice = current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
+            }
             auto caption = L"Nouva  /  " + notice + L"    ·    Left / Right to adjust    ·    F11 full screen";
             SetWindowTextW(window, caption.c_str());
             lastTitle = now;
@@ -348,6 +378,7 @@ struct Viewer::Impl {
                                                    winrt::put_abi(item)));
             source = selected;
             if (!GetWindowThreadProcessId(source,&sourcePid)) winrt::throw_last_error();
+            mozillaSource = isMozillaWindow(source);
             size = item.Size();
             if (size.Width <= 0 || size.Height <= 0) winrt::throw_hresult(E_INVALIDARG);
             openedAt = clockNow();
@@ -427,6 +458,8 @@ wstring Viewer::status() const { return impl->notice; }
 int Viewer::presented() const { return impl->shown; }
 int Viewer::frameAgeMs() const { return impl->age; }
 #ifdef NOUVA_VIEWER_TEST
+HWND Viewer::testHandle() const { return impl->window; }
+
 // The integration test owns the generated source. Read one scanline from
 // the selected frame, after GPU scaling and the presentation deadline.
 double Viewer::testBarFraction() const {
