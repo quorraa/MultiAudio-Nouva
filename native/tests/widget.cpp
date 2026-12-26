@@ -142,6 +142,36 @@ void checkAccessible(HWND window, const fs::path& file) {
 void checkPictureReductions(HWND window, const fs::path& file) {
     winrt::com_ptr<IAccessible> tree;
     winrt::check_hresult(AccessibleObjectFromWindow(window,DWORD(OBJID_CLIENT),IID_PPV_ARGS(tree.put())));
+    auto mode = [&](const wchar_t* label, bool select) {
+        long count{};
+        winrt::check_hresult(tree->get_accChildCount(&count));
+        for (long i = 1; i <= count; ++i) {
+            VARIANT item{}, role{}, state{};
+            item.vt = VT_I4;
+            item.lVal = i;
+            BSTR name{};
+            winrt::check_hresult(tree->get_accName(item,&name));
+            bool match = name && !wcscmp(label,name);
+            SysFreeString(name);
+            if (!match) continue;
+            winrt::check_hresult(tree->get_accRole(item,&role));
+            if (role.vt != VT_I4 || role.lVal != ROLE_SYSTEM_RADIOBUTTON)
+                throw std::runtime_error("Viewer mode has the wrong role");
+            if (select) winrt::check_hresult(tree->accDoDefaultAction(item));
+            winrt::check_hresult(tree->get_accState(item,&state));
+            return (state.lVal & STATE_SYSTEM_CHECKED) != 0;
+        }
+        throw std::runtime_error("Missing viewer mode");
+    };
+    if (!mode(L"Over player",false) || mode(L"Separate viewer",false))
+        throw std::runtime_error("Over player should be selected initially");
+    mode(L"Separate viewer",true);
+    until([&]{ return mode(L"Separate viewer",false) && !mode(L"Over player",false); },
+          "Could not select a separate viewer");
+    mode(L"Over player",true);
+    until([&]{ return mode(L"Over player",false) && !mode(L"Separate viewer",false); },
+          "Could not restore the player overlay");
+    std::cout << "PASS MSAA viewer modes, default selection and switching before capture\n";
     for (int delta : {-10,-1}) {
         auto before = loadSettings(file).settings.videoManual;
         auto expected = before + delta;

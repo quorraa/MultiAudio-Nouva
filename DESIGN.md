@@ -249,7 +249,7 @@ Scroll the body with the wheel, Page Up, Page Down or the right edge. A notice t
 
 ## Elevation & Depth
 
-Windows manages the outer frame and corner rounding where supported. Inside, the widget draws solid fills and fine rules without shadows. The history graph uses the same ink as the header. A separate, resizable viewer centers the selected picture on a dark matte and preserves its aspect ratio.
+Windows manages the outer frame and corner rounding where supported. Inside, the widget draws solid fills and fine rules without shadows. The history graph uses the same ink as the header. A passive picture layer follows the player's client area. The optional separate viewer centers the picture on a dark matte and preserves its aspect ratio.
 
 **The Focus Rule.** Draw the keyboard outline inside the focused control, white on the lid and blue below it. Keep the 1.75-DIP stroke visible over the hover fill.
 
@@ -279,9 +279,11 @@ Tab and Shift+Tab cycle through enabled controls in view. Arrows change a focuse
 
 Selected buffer and picture modes use white text on ink. Show arrival and confidence beside proposed delays. "Monitor only" shows possible trims and "Auto-align" reports session trims. Keep the action to stop live sync visible.
 
-Picture emphasizes the applied delay. In "Follow speakers", the line below the fader separates the path or microphone estimate from trim. The viewer uses Left and Right for 10 ms adjustments, Ctrl for 1 ms and F11 for full screen. Shift + right-click returns to the widget controls.
+Picture emphasizes the applied delay. In "Follow speakers", the line below the fader separates the path or microphone estimate from trim. The second pair of choices controls where the picture appears. Keep both choices available before and during viewing.
 
-Hover and clicks on the picture control the selected window immediately. The visual response follows the picture delay. Keep the matte inactive and reserve ordinary right-clicks and double-clicks for the player. Explain this in Picture before window selection and show the shortcut back to Nouva while viewing.
+Default to "Over player". The player owns the live cursor, hover, clicks, dragging, keyboard and full screen. Show "Show player" and "Stop viewer" in Picture. Offer "Stop viewer" from the tray while either mode is active.
+
+"Separate viewer" adds a resizable window and a full-screen button. Left and Right change the delay by 10 ms, Ctrl reduces the step to 1 ms and F11 toggles full screen. Shift + right-click reopens Picture. Keep the matte inactive. For browser controls that depend on genuine pointer movement, direct the listener to "Over player".
 
 ### Activity and feedback
 

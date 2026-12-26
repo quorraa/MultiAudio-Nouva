@@ -72,31 +72,30 @@ struct ViewerInput {
         cancel();
     }
 
-    // Windows Graphics Capture normally uses the visible DWM frame. A popup
-    // or a borderless player can match the window or client bounds instead.
-    // If a pending resize no longer matches the picture, ignore new clicks.
-    bool toDesktop(POINT& p) const {
+    // Both the one-to-one overlay and the separate viewer must agree on
+    // which physical pixels were captured. Reject stale sizes during resize.
+    bool frameBounds(int width, int height, RECT& frame) const {
         if (!owns(source) || !IsWindowVisible(source) || IsIconic(source) || !IsWindowEnabled(source)) return false;
         DWORD cloaked{};
         if (SUCCEEDED(DwmGetWindowAttribute(source,DWMWA_CLOAKED,&cloaked,sizeof cloaked)) && cloaked) return false;
-        RECT frame{};
         auto matches = [&] {
-            return frame.right-frame.left == picture.sourceWidth && frame.bottom-frame.top == picture.sourceHeight;
+            return frame.right-frame.left == width && frame.bottom-frame.top == height;
         };
         if ((FAILED(DwmGetWindowAttribute(source,DWMWA_EXTENDED_FRAME_BOUNDS,&frame,sizeof frame)) || !matches()) &&
             (!GetWindowRect(source,&frame) || !matches())) {
             POINT origin{};
             if (!GetClientRect(source,&frame) || !matches() || !ClientToScreen(source,&origin)) return false;
-            frame.left = origin.x;
-            frame.top = origin.y;
+            OffsetRect(&frame,origin.x,origin.y);
         }
-        p.x += frame.left;
-        p.y += frame.top;
         return true;
     }
 
     HWND destination(POINT& p) const {
-        if (!picture.map(p,pressed != nullptr) || !toDesktop(p)) return nullptr;
+        RECT frame{};
+        if (!picture.map(p,pressed != nullptr) ||
+            !frameBounds(picture.sourceWidth,picture.sourceHeight,frame)) return nullptr;
+        p.x += frame.left;
+        p.y += frame.top;
         HWND target = pressed ? pressed : source;
         if (!owns(target) || !IsWindowVisible(target) || !IsWindowEnabled(target)) return nullptr;
         if (!ScreenToClient(target,&p)) return nullptr;

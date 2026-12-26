@@ -12,8 +12,9 @@ public:
     Viewer();
     ~Viewer();
     Viewer(const Viewer&) = delete;
-    bool choose(HWND owner, POINT where, int delay);
-    bool start(HWND source, int delay);
+    bool choose(HWND owner, POINT where, int delay, bool overPlayer);
+    bool start(HWND source, int delay, bool overPlayer = false);
+    bool setOverPlayer(bool enabled);
     void stop();
     void setDelay(int ms);
     void show();

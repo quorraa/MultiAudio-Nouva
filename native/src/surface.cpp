@@ -841,17 +841,25 @@ struct Surface::Impl {
         button({Action::Trim,1},{265,y+148,60,30},L"+1");
         button({Action::Trim,10},{331,y+148,67,30},L"+10");
         stroke(pad,y+194.5f,right,y+194.5f,line);
-        text(L"Window viewer",{pad,y+201,380,29},15,ink,600);
+        button({Action::ViewerMode,0},{pad,y+208,186,32},L"Over player",ui->overPlayer);
+        button({Action::ViewerMode,1},{212,y+208,186,32},L"Separate viewer",!ui->overPlayer);
         if (ui->videoOpen) {
-            text(ui->videoStatus,{pad,y+232,380,23},12.5f,green);
-            button({Action::ShowView},{pad,y+264,119,34},L"Show viewer",false,true,true);
-            button({Action::Fullscreen},{144,y+264,125,34},L"Full screen");
-            button({Action::StopView},{276,y+264,122,34},L"Stop viewer");
-            text(L"Arrows adjust by 10 ms. Hold Ctrl for 1 ms.",{pad,y+305,380,22},12.5f,secondary);
-            text(L"Clicks go to the source. Shift + right-click returns here.",{pad,y+327,380,23},12.5f,secondary);
+            text(ui->videoStatus,{pad,y+243,380,23},12.5f,green);
+            if (ui->overPlayer) {
+                button({Action::ShowView},{pad,y+271,186,34},L"Show player",false,true,true);
+                button({Action::StopView},{212,y+271,186,34},L"Stop viewer");
+                text(L"Use the player's controls, including full screen.",{pad,y+310,380,21},12.5f,secondary);
+                text(L"Open Picture from the tray to adjust the delay.",{pad,y+331,380,21},12.5f,secondary);
+            } else {
+                button({Action::ShowView},{pad,y+271,119,34},L"Show viewer",false,true,true);
+                button({Action::Fullscreen},{144,y+271,125,34},L"Full screen");
+                button({Action::StopView},{276,y+271,122,34},L"Stop viewer");
+                text(L"Arrows adjust by 10 ms. Hold Ctrl for 1 ms.",{pad,y+310,380,21},12.5f,secondary);
+                text(L"Shift + right-click returns here. F11 toggles full screen.",{pad,y+331,380,21},12.5f,secondary);
+            }
         } else {
-            text(L"Keep watching in a delayed copy of one window.",{pad,y+230,380,23},13,ink);
-            text(L"Click or drag in the picture to control that window.",{pad,y+251,380,22},13,ink);
+            text(ui->overPlayer ? L"Delay the picture and use the player's own controls." :
+                 L"Watch a delayed copy you can move to another screen.",{pad,y+247,380,26},13,ink);
             button({Action::Choose},{pad,y+283,380,36},L"Choose a window",false,true,true);
             text(ui->videoStatus.empty() ? L"Protected video may appear black. Keep the source open." :
                  ui->videoStatus,{pad,y+326,381,23},12,ui->videoStatus.empty()?secondary:red);

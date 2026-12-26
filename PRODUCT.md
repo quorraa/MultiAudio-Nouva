@@ -15,7 +15,7 @@ Someone listening to music on a Windows PC wants one source on several speakers.
 - Help a new listener get from download to their first working mix. Size the guide to the desktop, show exactly which end of a virtual cable to select, offer a driver-free route and let them test speakers one at a time. Keep it skippable and available again from the tray.
 - Prioritize low added delay and uninterrupted playback on healthy outputs when a speaker sleeps, reconnects or is replaced.
 - Make the source, transport, master gain, each speaker's volume, mute and delay easy to reach together. Keep tuning and diagnostics within the widget.
-- Let a user select a browser or player and delay its picture in a separate native viewer. Send clicks on the picture immediately to that window so the listener can control playback while watching. Keep sign-in, typing and updates in the original application. Show the automatic delay estimate and allow fine adjustment.
+- Let a user delay the picture over a selected browser or player while keeping its own controls, keyboard shortcuts and full-screen behavior. Offer a separate native viewer for a second screen. Keep sign-in and updates in the original application. Show the automatic delay estimate and allow fine adjustment.
 - Support mixed wired and wireless endpoints, including a virtual cable feeding three physical outputs at different sample rates. Measure timing at the listening position. Everyday playback should work with saved delays and the room microphone off.
 
 ## Product principles

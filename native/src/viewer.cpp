@@ -67,6 +67,8 @@ struct Viewer::Impl {
     ViewerInput input;
     bool full = false, closing = false;
     bool mozillaSource = false, settingRegion = false;
+    bool overPlayer = false;
+    RECT overlayImage{};
     WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
     int requested = 0, shown = 0, age = 0, historyMs = -1;
     int width = 0, height = 0;
@@ -91,6 +93,7 @@ struct Viewer::Impl {
     ~Impl() { close(); }
 
     void clear() {
+        if (overPlayer && window && IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
         input.invalidate();
         frames.clear();
         reusable.clear();
@@ -120,6 +123,8 @@ struct Viewer::Impl {
         source = nullptr;
         full = false;
         mozillaSource = false;
+        overPlayer = false;
+        overlayImage = {};
         if (window) DestroyWindow(std::exchange(window, nullptr));
         closing = false;
     }
@@ -176,6 +181,39 @@ struct Viewer::Impl {
         settingRegion = false;
     }
 
+    // A passive layer follows the source client at 1:1. Its mouse and keyboard
+    // input belongs to Windows and the original player, including native hover,
+    // capture, dragging and popup menus. Never redirect events from this window.
+    bool placeOverPlayer() {
+        RECT frame{}, client{}, visible{};
+        POINT origin{};
+        if (!input.frameBounds(size.Width,size.Height,frame) ||
+            (GetWindowLongPtrW(source,GWL_EXSTYLE) & WS_EX_TRANSPARENT) ||
+            !GetClientRect(source,&client) || !ClientToScreen(source,&origin)) return false;
+        OffsetRect(&client,origin.x,origin.y);
+        if (!IntersectRect(&visible,&client,&frame)) return false;
+        overlayImage = frame;
+        OffsetRect(&overlayImage,-visible.left,-visible.top);
+
+        // Stay immediately above the selected window, below unrelated apps and
+        // the player's own popup menus. Do not activate, own or move the source.
+        constexpr UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        auto topmost = [](HWND h) { return (GetWindowLongPtrW(h,GWL_EXSTYLE) & WS_EX_TOPMOST) != 0; };
+        const bool pinned = topmost(source);
+        if (topmost(window) != pinned &&
+            !SetWindowPos(window,pinned ? HWND_TOPMOST : HWND_NOTOPMOST,0,0,0,0,
+                          flags | SWP_NOMOVE | SWP_NOSIZE)) return false;
+        HWND above = GetWindow(source,GW_HWNDPREV);
+        RECT old{};
+        if (above == window && IsWindowVisible(window) && GetWindowRect(window,&old) &&
+            EqualRect(&old,&visible)) return true;
+        UINT position = flags | SWP_SHOWWINDOW;
+        if (above == window) position |= SWP_NOZORDER;
+        else if (!above || (!pinned && topmost(above))) above = pinned ? HWND_TOPMOST : HWND_TOP;
+        return SetWindowPos(window,above,visible.left,visible.top,visible.right-visible.left,
+                            visible.bottom-visible.top,position) != FALSE;
+    }
+
     void resize() {
         if (!swap || !window || settingRegion) return;
         input.invalidate();
@@ -197,15 +235,23 @@ struct Viewer::Impl {
     }
 
     void present() {
-        if (!screen) return;
+        if (!screen || (overPlayer && (!current || !IsWindowVisible(window)))) return;
         painter->SetTarget(screen.get());
         painter->BeginDraw();
         painter->Clear(D2D1::ColorF(0x101621));
         PictureArea picture;
         if (current) {
             auto s = current->GetSize();
-            picture = PictureArea::fit(width,height,s.width,s.height,size.Width,size.Height);
-            auto rect = D2D1::RectF(picture.left,picture.top,picture.right,picture.bottom);
+            D2D1_RECT_F rect{};
+            if (overPlayer) {
+                // The nonclient frame may be outside the source client. Crop
+                // it without moving any controls, even for downscaled history.
+                rect = D2D1::RectF(float(overlayImage.left),float(overlayImage.top),
+                                    float(overlayImage.right),float(overlayImage.bottom));
+            } else {
+                picture = PictureArea::fit(width,height,s.width,s.height,size.Width,size.Height);
+                rect = D2D1::RectF(picture.left,picture.top,picture.right,picture.bottom);
+            }
             painter->DrawBitmap(current.get(), &rect, 1, D2D1_INTERPOLATION_MODE_LINEAR);
         }
         check_hresult(painter->EndDraw());
@@ -300,29 +346,40 @@ struct Viewer::Impl {
             age = int((now - frames.front().at) / ms);
             current = std::move(frames.front().image);
             frames.pop_front();
-            present();
-            ++shown;
         }
+        const bool stalled = IsIconic(source) || (now - std::max(openedAt,lastArrival) > 3 * sec);
+        bool display = current != nullptr;
+        const bool reveal = overPlayer && !IsWindowVisible(window);
+        if (overPlayer && (!display || stalled || !placeOverPlayer())) {
+            if (!reveal) ShowWindow(window,SW_HIDE);
+            display = false;
+        }
+        if (display && (count || reveal)) { present(); ++shown; }
         if (now - lastTitle > 300 * ms) {
-            bool stalled = IsIconic(source) || (now - std::max(openedAt, lastArrival) > 3 * sec);
             if (input.blocked) {
                 notice = L"Clicks blocked. Use the source window.";
+            } else if (overPlayer && current && !display) {
+                notice = IsIconic(source) ? L"Restore the player to resume the delay." :
+                         L"Showing the original while waiting for a picture.";
             } else if (stalled) {
                 notice = mozillaSource ? L"Restore the browser and select the video tab." :
                                          L"Waiting for frames. Keep the source visible.";
             } else {
                 notice = current ? L"Viewing at " + std::to_wstring(requested) + L" ms" : L"Buffering picture...";
             }
-            auto caption = L"Nouva  /  " + notice;
-            if (current && !stalled && !input.blocked) caption += L"    ·    Clicks go to source";
-            caption += L"    ·    Shift + right-click for controls    ·    F11 full screen";
-            SetWindowTextW(window, caption.c_str());
+            if (!overPlayer) {
+                auto caption = L"Nouva  /  " + notice;
+                if (mozillaSource) caption += L"    ·    Use Over player for Firefox controls";
+                else if (current && !stalled && !input.blocked) caption += L"    ·    Clicks go to source";
+                caption += L"    ·    Shift + right-click for controls    ·    F11 full screen";
+                SetWindowTextW(window, caption.c_str());
+            }
             lastTitle = now;
         }
     }
 
     void toggleFull() {
-        if (!window) return;
+        if (!window || overPlayer) return;
         if (!full) {
             GetWindowPlacement(window, &placement);
             MONITORINFO monitor{sizeof(MONITORINFO)};
@@ -352,11 +409,23 @@ struct Viewer::Impl {
                 case WM_TIMER: if (self->session) self->update(); return 0;
                 case WM_ERASEBKGND: return 1;
                 case WM_SIZE: self->resize(); return 0;
-                case WM_PAINT: ValidateRect(hwnd, nullptr); self->present(); return 0;
+                case WM_PAINT: {
+                    PAINTSTRUCT paint{};
+                    BeginPaint(hwnd,&paint);
+                    EndPaint(hwnd,&paint);
+                    // Present on a layered window can itself request a repaint.
+                    // The capture timer drives that layer, including reappearance.
+                    if (!self->overPlayer) self->present();
+                    return 0;
+                }
                 case WM_MOUSEMOVE:
                 case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_LBUTTONDBLCLK:
                 case WM_RBUTTONDOWN: case WM_RBUTTONUP: case WM_RBUTTONDBLCLK:
                 case WM_MBUTTONDOWN: case WM_MBUTTONUP: case WM_MBUTTONDBLCLK:
+                    if (self->overPlayer) return 0;
+                    // Firefox asks Windows for a leave event on each synthetic
+                    // entry. In a detached copy the real pointer is elsewhere.
+                    if (message == WM_MOUSEMOVE && self->mozillaSource && !self->input.pressed) return 0;
                     if (self->input.mouse(message,w,l) && self->host.showControls) self->host.showControls();
                     return 0;
                 case WM_MOUSELEAVE: self->input.leave(); return 0;
@@ -365,6 +434,7 @@ struct Viewer::Impl {
                     return 0;
                 case WM_CANCELMODE: self->input.cancel(); break;
                 case WM_KEYDOWN:
+                    if (self->overPlayer) return 0;
                     if (w == VK_ESCAPE) {
                         if (self->full) self->toggleFull();
                         else { self->notice.clear(); self->close(); }
@@ -384,7 +454,7 @@ struct Viewer::Impl {
         return DefWindowProcW(hwnd, message, w, l);
     }
 
-    bool start(HWND selected, int delay) {
+    bool start(HWND selected, int delay, bool attach) {
         close();
         try {
             if (!GraphicsCaptureSession::IsSupported()) {
@@ -397,6 +467,7 @@ struct Viewer::Impl {
             source = selected;
             if (!GetWindowThreadProcessId(source,&sourcePid)) winrt::throw_last_error();
             mozillaSource = isMozillaWindow(source);
+            overPlayer = attach;
             size = item.Size();
             if (size.Width <= 0 || size.Height <= 0) winrt::throw_hresult(E_INVALIDARG);
             openedAt = clockNow();
@@ -413,19 +484,25 @@ struct Viewer::Impl {
             cls.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             cls.hIcon = LoadIconW(cls.hInstance, MAKEINTRESOURCEW(1));
             RegisterClassExW(&cls);
-            window = CreateWindowExW(0, videoClass, L"Nouva  /  Delayed picture", WS_OVERLAPPEDWINDOW,
-                        CW_USEDEFAULT, CW_USEDEFAULT, 960, 580, nullptr, nullptr, cls.hInstance, this);
+            constexpr DWORD passive = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            window = CreateWindowExW(overPlayer ? passive : 0, videoClass, L"Nouva  /  Delayed picture",
+                        overPlayer ? WS_POPUP : WS_OVERLAPPEDWINDOW, overPlayer ? 0 : CW_USEDEFAULT,
+                        overPlayer ? 0 : CW_USEDEFAULT,overPlayer ? size.Width : 960,overPlayer ? size.Height : 580,
+                        nullptr, nullptr, cls.hInstance, this);
             if (!window) winrt::throw_last_error();
+            if (overPlayer && !SetLayeredWindowAttributes(window,0,255,LWA_ALPHA)) winrt::throw_last_error();
             input.pane = window;
             input.source = source;
             input.pid = sourcePid;
             makeDevices();
             pool = Direct3D11CaptureFramePool::CreateFreeThreaded(device, pixelFormat, 2, size);
             session = pool.CreateCaptureSession(item);
+            // Only the live system cursor should be visible above the player.
+            if (overPlayer) session.IsCursorCaptureEnabled(false);
             closedToken = item.Closed([h = window](auto&&, auto&&) { PostMessageW(h, sourceClosed, 0, 0); });
             session.StartCapture();
             if (!SetTimer(window, 1, 10, nullptr)) winrt::throw_last_error();
-            ShowWindow(window, SW_SHOWNORMAL);
+            if (!overPlayer) ShowWindow(window, SW_SHOWNORMAL);
             notice = L"Buffering picture...";
             return true;
         } catch (...) {
@@ -438,9 +515,15 @@ struct Viewer::Impl {
 
 Viewer::Viewer() : impl(std::make_unique<Impl>(*this)) {}
 Viewer::~Viewer() = default;
-bool Viewer::start(HWND window, int delay) { return impl->start(window, delay); }
+bool Viewer::start(HWND window, int delay, bool overPlayer) { return impl->start(window,delay,overPlayer); }
 
-bool Viewer::choose(HWND owner, POINT where, int delay) {
+bool Viewer::setOverPlayer(bool enabled) {
+    if (!open() || enabled == impl->overPlayer) return true;
+    if (!impl->input.owns(impl->source)) { stop(); return false; }
+    return start(impl->source,impl->requested,enabled);
+}
+
+bool Viewer::choose(HWND owner, POINT where, int delay, bool overPlayer) {
     std::vector<Choice> windows;
     EnumWindows(collectWindow, LPARAM(&windows));
     HMENU menu = CreatePopupMenu();
@@ -459,7 +542,9 @@ bool Viewer::choose(HWND owner, POINT where, int delay) {
         impl->notice = L"That window closed. Choose another window.";
         return false;
     }
-    return start(choice.hwnd, delay);
+    if (!start(choice.hwnd,delay,overPlayer)) return false;
+    if (overPlayer) show();
+    return true;
 }
 
 void Viewer::stop() { impl->close(); impl->notice.clear(); }
@@ -470,8 +555,13 @@ void Viewer::setDelay(int delay) {
 bool Viewer::open() const { return impl->window != nullptr; }
 void Viewer::show() {
     if (open()) {
-        if (IsIconic(impl->window)) ShowWindow(impl->window, SW_RESTORE);
-        SetForegroundWindow(impl->window);
+        HWND target = impl->overPlayer ? impl->source : impl->window;
+        if (impl->overPlayer && !impl->input.owns(target)) return;
+        if (IsIconic(target)) {
+            if (impl->overPlayer) ShowWindowAsync(target,SW_RESTORE);
+            else ShowWindow(target,SW_RESTORE);
+        }
+        SetForegroundWindow(target);
     }
 }
 void Viewer::fullscreen() { impl->toggleFull(); }

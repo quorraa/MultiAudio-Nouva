@@ -154,10 +154,75 @@ bool checkPointer(Viewer& viewer, HWND source) {
     return true;
 }
 
+// The delayed layer must keep Windows' real hit target, even after the
+// source is moved, covered, disabled or resized. Never inject desktop input.
+bool checkOverPlayer(Viewer& viewer, HWND source, auto& pump) {
+    SetWindowPos(source,HWND_TOPMOST,54,55,480,240,SWP_NOACTIVATE);
+    if (!viewer.setOverPlayer(true)) return false;
+    auto pane = viewer.testHandle();
+    constexpr DWORD passive = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+    if (!pane || IsWindowVisible(pane) || (GetWindowLongPtrW(pane,GWL_EXSTYLE)&passive) != passive)
+        return false;
+    auto aligned = [&] {
+        RECT a{}, b{};
+        if (!IsWindowVisible(pane) || !GetWindowRect(pane,&a) || !GetWindowRect(source,&b) ||
+            !EqualRect(&a,&b) || GetWindow(source,GW_HWNDPREV) != pane || !viewerShape(pane,true))
+            return false;
+        for (POINT point : {POINT{a.left+12,a.top+20},POINT{(a.left+a.right)/2,(a.top+a.bottom)/2},
+                            POINT{a.right-12,a.bottom-20}})
+            if (WindowFromPoint(point) != source) return false;
+        return true;
+    };
+    pump(740);
+    if (!aligned() || viewer.frameAgeMs()<180 || viewer.presented()<3 ||
+        std::abs(viewer.testBarFraction()-60./480) > .018) return false;
+    // Even a message addressed directly to the overlay must not double-post.
+    if (!centerClick(pane,source,false)) return false;
+    auto other = CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST,L"Nouva.SyntheticSource",
+        L"Unrelated popup",WS_POPUP|WS_VISIBLE,150,100,150,96,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if (!other) return false;
+    SetWindowPos(other,pane,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+    pump(140);
+    bool belowPopup = GetWindow(source,GW_HWNDPREV) == pane && WindowFromPoint({170,130}) == other;
+    DestroyWindow(other);
+    if (!belowPopup) return false;
+    SetWindowPos(source,nullptr,123,91,560,310,SWP_NOZORDER|SWP_NOACTIVATE);
+    pump(75);
+    if (IsWindowVisible(pane)) return false; // The old frame doesn't fit.
+    pump(680);
+    if (!aligned() || std::abs(viewer.testBarFraction()-60./560) > .018) return false;
+    EnableWindow(source,FALSE);
+    pump(100);
+    if (IsWindowVisible(pane)) return false;
+    EnableWindow(source,TRUE);
+    pump(160);
+    if (!aligned()) return false;
+    ShowWindow(source,SW_SHOWMINNOACTIVE);
+    pump(120);
+    if (!IsIconic(source) || IsWindowVisible(pane)) return false;
+    ShowWindow(source,SW_SHOWNOACTIVATE);
+    pump(520);
+    if (!aligned()) return false;
+    SetWindowPos(source,HWND_NOTOPMOST,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE);
+    pump(120);
+    if (GetWindowLongPtrW(pane,GWL_EXSTYLE)&WS_EX_TOPMOST) return false;
+    if (!viewer.setOverPlayer(false)) return false;
+    pump(680);
+    auto separate = viewer.testHandle();
+    if ((GetWindowLongPtrW(separate,GWL_EXSTYLE)&passive) || !centerClick(separate,source,true)) return false;
+    // A detached Firefox copy must not restart the enter/leave cycle.
+    SendMessageW(separate,WM_MOUSEMOVE,MK_CONTROL | MK_SHIFT,MAKELPARAM(230,180));
+    MSG move{};
+    while (PeekMessageW(&move,source,WM_MOUSEMOVE,WM_MOUSEMOVE,PM_REMOVE))
+        if (move.wParam == (MK_CONTROL | MK_SHIFT)) return false;
+    std::cout << "PASS Over player hit tests, delay, foreground popup, resize, disable, minimize and mode switch\n";
+    return true;
+}
+
 int main() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::thread([] {
-        Sleep(20000);
+        Sleep(30000);
         std::cerr << "Timed out waiting for Windows Graphics Capture.\n";
         ExitProcess(10);
     }).detach();
@@ -257,8 +322,15 @@ int main() {
     if (!(GetWindowLongPtrW(pane,GWL_STYLE) & WS_POPUP) || !viewerShape(pane,true)) return 18;
     viewer.fullscreen();
     if ((GetWindowLongPtrW(pane,GWL_STYLE) & WS_POPUP) || !viewerShape(pane,true)) return 19;
-    viewer.stop();
+    if (!checkOverPlayer(viewer,source,pump)) return 30;
+    if (!viewer.setOverPlayer(true)) return 31;
+    pump(650);
+    auto layer = viewer.testHandle();
+    if (!IsWindowVisible(layer)) return 32;
     DestroyWindow(source);
+    source = nullptr;
+    pump(250);
+    if (viewer.open() || IsWindow(layer)) return 33;
     cls.lpszClassName = L"Nouva.SyntheticSource";
     source = makeSource();
     if (!source || !viewer.start(source,0) || !viewerShape(viewer.testHandle(),false)) return 20;

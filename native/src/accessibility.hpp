@@ -42,7 +42,8 @@ class Accessible final : public IAccessible {
             case Action::More: case Action::Add: case Action::SetupSource: return ROLE_SYSTEM_BUTTONMENU;
             case Action::Mute: case Action::Solo: case Action::Dim:
             case Action::Tick: case Action::Pin: case Action::SetupSpeaker: return ROLE_SYSTEM_CHECKBUTTON;
-            case Action::Profile: case Action::VideoMode: case Action::SetupMode: return ROLE_SYSTEM_RADIOBUTTON;
+            case Action::Profile: case Action::VideoMode: case Action::ViewerMode:
+            case Action::SetupMode: return ROLE_SYSTEM_RADIOBUTTON;
             default: return ROLE_SYSTEM_PUSHBUTTON;
         }
     }

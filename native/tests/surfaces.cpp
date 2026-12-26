@@ -166,10 +166,26 @@ int wmain(int argc, wchar_t** argv) {
         u.snapshot.message.clear();
         u.changePage(Page::Video);
         u.settings.videoTrim = 15;
+        auto pictureControl = [&](Key key) -> const Control& {
+            auto control = u.control(key);
+            if (!control) throw std::runtime_error("Missing picture control");
+            return *control;
+        };
         render(L"picture.png");
+        if (!pictureControl({Action::ViewerMode,0}).pressed || pictureControl({Action::ViewerMode,1}).pressed)
+            throw std::runtime_error("The player overlay should be selected by default");
         u.videoOpen = true;
         u.videoStatus = L"Viewing at 217 ms";
         render(L"picture-active.png");
+        if (u.control({Action::Fullscreen}) || !u.control({Action::StopView}) ||
+            pictureControl({Action::ShowView}).name != L"Show player")
+            throw std::runtime_error("The player owns full screen in overlay mode");
+        u.overPlayer = false;
+        render(L"picture-separate.png");
+        if (!pictureControl({Action::ViewerMode,1}).pressed || !u.control({Action::Fullscreen}) ||
+            pictureControl({Action::ShowView}).name != L"Show viewer")
+            throw std::runtime_error("Separate viewer controls missing");
+        u.overPlayer = true;
         u.videoOpen = false;
         u.videoStatus.clear();
         u.changePage(Page::Activity);

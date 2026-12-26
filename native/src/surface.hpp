@@ -39,7 +39,7 @@ enum class Page { Mix, Timing, Video, Activity };
 enum class Action {
     None, Hide, Pin, Play, Master, MasterNumber, Dim, Source, Add, Route, More, Gain,
     GainNumber, Mute, Solo, Delay, Less, MoreDelay, Tab, Profile, Tick, Mic, Measure,
-    Apply, Cancel, VideoMode, VideoTime, VideoNumber, Trim, ResetTrim, Choose, StopView,
+    Apply, Cancel, VideoMode, VideoTime, VideoNumber, Trim, ResetTrim, ViewerMode, Choose, StopView,
     ShowView, Fullscreen, Rescan, Folder, Export, Logs, Back, Notices, Reveal,
     LiveSync, EndSync, SetupOpen, SetupMode, SetupSource, SetupSpeaker, SetupTest,
     SetupBack, SetupNext, SetupSkip, MixerSettings, CableSite, SoundSettings
@@ -78,7 +78,7 @@ struct Ui {
     Snapshot snapshot;
     Page page = Page::Mix;
     bool play = false, dim = false, tick = false, logs = false;
-    bool videoOpen = false, dragging = false, measuring = false;
+    bool videoOpen = false, overPlayer = true, dragging = false, measuring = false;
     SyncMode sync = SyncMode::Off;
     int markerPercent = 2;
     int videoEstimate = 64;

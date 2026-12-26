@@ -281,6 +281,12 @@ class Widget {
         return choice;
     }
 
+    void stopViewer() {
+        viewer.stop();
+        state.videoStatus.clear();
+        state.videoOpen = false;
+    }
+
     void trayMenu(POINT point) {
         Menu menu;
         bool editingSetup = state.setup.active;
@@ -291,6 +297,7 @@ class Widget {
         menu.line();
         menu.item(10,L"Setup guide");
         menu.item(4,L"Picture and video sync",!editingSetup);
+        if (viewer.open()) menu.item(11,L"Stop viewer");
         if (state.sync != SyncMode::Off) menu.item(9,L"Stop room monitoring");
         menu.item(5,L"Refresh devices");
         menu.item(6,L"Keep widget open",!editingSetup,state.settings.pin);
@@ -308,6 +315,7 @@ class Widget {
             case 8: PostMessageW(hwnd,quitWidget,0,0); break;
             case 9: stopSync(); break;
             case 10: beginSetup(); show(); break;
+            case 11: stopViewer(); repaint(); break;
         }
     }
 
@@ -316,8 +324,9 @@ class Widget {
             L"Tab / Shift + Tab   Move between controls\nArrows   Adjust a focused control\n"
             L"Shift + click   Change delay by 10 ms\nPage Up / Page Down   Scroll\n"
             L"Enter   Confirm an edit\nEsc   Cancel, go back or hide\n\n"
-            L"In the viewer, use Left / Right for 10 ms or Ctrl for 1 ms. F11 toggles full screen. "
-            L"Click or drag in the picture to control the source. Shift + right-click reopens Nouva.");
+            L"Over player keeps mouse and keyboard controls in the player. Open Picture from the tray to adjust delay.\n\n"
+            L"In a separate viewer, use Left / Right for 10 ms or Ctrl for 1 ms. "
+            L"F11 toggles full screen. Shift + right-click reopens Nouva.");
     }
 
     void discardReadings() {
@@ -854,17 +863,22 @@ class Widget {
                 if (!s.videoAuto) s.videoManual = state.videoEstimate;
                 viewer.setDelay(videoDelay(s,state.videoEstimate));
                 apply(); break;
+            case Action::ViewerMode:
+                state.overPlayer = index == 0;
+                viewer.setOverPlayer(state.overPlayer);
+                state.videoOpen = viewer.open();
+                state.videoStatus = viewer.status();
+                break;
             case Action::Choose: {
                 ScopeFlag active(inMenu);
                 auto point = anchorFor(key);
-                auto success = viewer.choose(hwnd,point,videoDelay(s,state.videoEstimate));
+                auto success = viewer.choose(hwnd,point,videoDelay(s,state.videoEstimate),state.overPlayer);
                 if (success && !s.pin) hide();
                 state.videoStatus = viewer.status();
                 state.videoOpen = viewer.open();
                 break;
             }
-            case Action::StopView:
-                viewer.stop(); state.videoStatus.clear(); state.videoOpen = false; break;
+            case Action::StopView: stopViewer(); break;
             case Action::ShowView: viewer.show(); break;
             case Action::Fullscreen: viewer.show(); viewer.fullscreen(); break;
             case Action::Rescan: audio.refresh(); notify(L"Refreshing Windows devices."); break;
